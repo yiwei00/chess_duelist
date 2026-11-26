@@ -1,8 +1,8 @@
+use crate::lookup_tables::*;
 use core::fmt;
 use std::{mem::transmute, ops};
-use crate::lookup_tables::*;
 
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
 pub struct BitBoard {
     board: u64,
 }
@@ -43,7 +43,7 @@ pub const FILE_H: u8 = 7;
 
 #[repr(u8)]
 #[rustfmt::skip]
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Square {
     A1, B1, C1, D1, E1, F1, G1, H1,
     A2, B2, C2, D2, E2, F2, G2, H2,
@@ -86,6 +86,7 @@ pub struct Move {
     kind: MoveKind,
 }
 
+#[derive(Clone, PartialEq, Eq)]
 pub struct Board {
     w_pawns: BitBoard,
     w_rooks: BitBoard,
@@ -301,7 +302,6 @@ impl fmt::Debug for BitBoard {
     }
 }
 
-
 macro_rules! highlight_white {
     ($($arg:tt)*) => {
         format!("\x1b[30;107m{}\x1b[0m", format_args!($($arg)*))
@@ -371,6 +371,20 @@ impl Square {
     pub fn new(rank: u8, file: u8) -> Self {
         Square::from(rank * 8 + file)
     }
+
+    pub fn from_algebraic(algebraic: &str) -> Self {
+        let normalized = algebraic.to_ascii_lowercase();
+        if normalized.len() != 2 {
+            panic!(
+                "improper length for algebraic notation {}",
+                normalized.len()
+            );
+        }
+        match normalized.as_bytes() {
+            [rank @ b'a'..=b'h', file @ b'0'..=b'8'] => Self::new(rank - b'a', file - b'0'),
+            _ => panic!("algebraic notation improperly formatted `{algebraic}`"),
+        }
+    }
 }
 
 impl BitBoard {
@@ -428,25 +442,128 @@ fn calc_blocker_key(mask: &BitBoard, blockers: &BitBoard) -> usize {
 
 impl Board {
     pub fn new() -> Self {
-        Self {
-            w_pawns: BitBoard::new(0b11111111 << Square::A2 as u8),
-            w_rooks: BitBoard::new(1 << Square::A1 as u8 | 1 << Square::H1 as u8),
-            w_knights: BitBoard::new(1 << Square::B1 as u8 | 1 << Square::G1 as u8),
-            w_bishops: BitBoard::new(1 << Square::C1 as u8 | 1 << Square::F1 as u8),
-            w_queen: BitBoard::new(1 << Square::D1 as u8),
-            w_king: BitBoard::new(1 << Square::E1 as u8),
-            b_pawns: BitBoard::new(0b11111111 << Square::A7 as u8),
-            b_rooks: BitBoard::new(1 << Square::A8 as u8 | 1 << Square::H8 as u8),
-            b_knights: BitBoard::new(1 << Square::B8 as u8 | 1 << Square::G8 as u8),
-            b_bishops: BitBoard::new(1 << Square::C8 as u8 | 1 << Square::F8 as u8),
-            b_queen: BitBoard::new(1 << Square::D8 as u8),
-            b_king: BitBoard::new(1 << Square::E8 as u8),
-            enpassant: None,
-            halfmove_clock: 0,
-            fullmove_clock: 0,
-            castling: 0b1111,
-            turn: Side::White,
+        Self::from_fen(
+            "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"
+        )
+    }
+
+    pub fn from_fen(fen: &str) -> Self {
+        let fen_parts: Vec<&str> = fen.split_whitespace().collect();
+        if fen_parts.len() != 6 {
+            panic!("invalid fen notation: need exactly 6 fields");
         }
+        let piece_data = fen_parts[0].split('/');
+        if piece_data.count() != 8 {
+            panic!("invalid fen notation: piece data incorrect # of ranks")
+        }
+
+        let mut w_pawns: BitBoard = BitBoard::new(0);
+        let mut w_rooks: BitBoard = BitBoard::new(0);
+        let mut w_knights: BitBoard = BitBoard::new(0);
+        let mut w_bishops: BitBoard = BitBoard::new(0);
+        let mut w_queen: BitBoard = BitBoard::new(0);
+        let mut w_king: BitBoard = BitBoard::new(0);
+        let mut b_pawns: BitBoard = BitBoard::new(0);
+        let mut b_rooks: BitBoard = BitBoard::new(0);
+        let mut b_knights: BitBoard = BitBoard::new(0);
+        let mut b_bishops: BitBoard = BitBoard::new(0);
+        let mut b_queen: BitBoard = BitBoard::new(0);
+        let mut b_king: BitBoard = BitBoard::new(0);
+        for (idx, row) in fen_parts[0].split('/').enumerate() {
+            let rank = RANK_8.checked_sub(idx as u8).unwrap();
+            let mut sq_counter = 0;
+            for c in row.chars() {
+                if sq_counter > FILE_H {
+                    panic!(
+                        "invalid fen notation: {}-rank specifies over 8 squares",
+                        rank + 1
+                    );
+                }
+                let file = FILE_H.checked_sub(sq_counter).unwrap();
+                if c.is_numeric() {
+                    sq_counter += c.to_digit(10).unwrap() as u8;
+                    continue;
+                }
+                match c {
+                    'P' => w_pawns |= 1 << (rank * 8 + file),
+                    'R' => w_rooks |= 1 << (rank * 8 + file),
+                    'N' => w_knights |= 1 << (rank * 8 + file),
+                    'B' => w_bishops |= 1 << (rank * 8 + file),
+                    'Q' => w_queen |= 1 << (rank * 8 + file),
+                    'K' => w_king |= 1 << (rank * 8 + file),
+                    'p' => b_pawns |= 1 << (rank * 8 + file),
+                    'r' => b_rooks |= 1 << (rank * 8 + file),
+                    'n' => b_knights |= 1 << (rank * 8 + file),
+                    'b' => b_bishops |= 1 << (rank * 8 + file),
+                    'q' => b_queen |= 1 << (rank * 8 + file),
+                    'k' => b_king |= 1 << (rank * 8 + file),
+                    _ => panic!("invalid fen notation: '{c}' is not a known piece"),
+                }
+                sq_counter += 1;
+            }
+            if sq_counter != 8 {
+                panic!(
+                    "invalid fen notation: {}-rank has insufficient squares",
+                    rank + 1
+                )
+            }
+        }
+
+        let turn = match fen_parts[1] {
+            "w" | "W" => Side::White,
+            "b" | "B" => Side::Black,
+            _ => panic!(
+                "invalid fen notation: '{}' is not a known side",
+                fen_parts[1]
+            ),
+        };
+
+        let mut castling: u8 = 0;
+        for c in fen_parts[2].chars() {
+            match c {
+                'K' => castling |= 0b1000,
+                'Q' => castling |= 0b0100,
+                'k' => castling |= 0b0010,
+                'q' => castling |= 0b0001,
+                '-' => {
+                    castling = 0;
+                    break;
+                }
+                _ => panic!("invalid fen notation: '{c}' is not a known castling option"),
+            };
+        }
+
+        let enpassant: Option<Square> = match fen_parts[3] {
+            "-" => None,
+            _ => Some(Square::from_algebraic(fen_parts[3])),
+        };
+
+        let halfmove_clock: u8 = fen_parts[4].parse().unwrap();
+        let fullmove_clock = fen_parts[5].parse().unwrap();
+
+        Self {
+            w_pawns,
+            w_rooks,
+            w_knights,
+            w_bishops,
+            w_queen,
+            w_king,
+            b_pawns,
+            b_rooks,
+            b_knights,
+            b_bishops,
+            b_queen,
+            b_king,
+            enpassant,
+            halfmove_clock,
+            fullmove_clock,
+            castling,
+            turn,
+        }
+    }
+
+    pub fn to_fen(&self) -> String {
+        unimplemented!()
     }
 
     pub fn all_whites(&self) -> BitBoard {
