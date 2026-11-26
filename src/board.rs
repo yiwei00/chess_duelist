@@ -1,14 +1,49 @@
 use core::fmt;
 use std::{mem::transmute, ops};
+use crate::lookup_tables::*;
 
 #[derive(Clone, Copy, Default)]
 pub struct BitBoard {
     board: u64,
 }
 
+#[allow(dead_code)]
+pub const RANK_1: u8 = 0;
+#[allow(dead_code)]
+pub const RANK_2: u8 = 1;
+#[allow(dead_code)]
+pub const RANK_3: u8 = 2;
+#[allow(dead_code)]
+pub const RANK_4: u8 = 3;
+#[allow(dead_code)]
+pub const RANK_5: u8 = 4;
+#[allow(dead_code)]
+pub const RANK_6: u8 = 5;
+#[allow(dead_code)]
+pub const RANK_7: u8 = 6;
+#[allow(dead_code)]
+pub const RANK_8: u8 = 7;
+
+#[allow(dead_code)]
+pub const FILE_A: u8 = 0;
+#[allow(dead_code)]
+pub const FILE_B: u8 = 1;
+#[allow(dead_code)]
+pub const FILE_C: u8 = 2;
+#[allow(dead_code)]
+pub const FILE_D: u8 = 3;
+#[allow(dead_code)]
+pub const FILE_E: u8 = 4;
+#[allow(dead_code)]
+pub const FILE_F: u8 = 5;
+#[allow(dead_code)]
+pub const FILE_G: u8 = 6;
+#[allow(dead_code)]
+pub const FILE_H: u8 = 7;
+
 #[repr(u8)]
 #[rustfmt::skip]
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub enum Square {
     A1, B1, C1, D1, E1, F1, G1, H1,
     A2, B2, C2, D2, E2, F2, G2, H2,
@@ -20,14 +55,66 @@ pub enum Square {
     A8, B8, C8, D8, E8, F8, G8, H8,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Side {
     White,
     Black,
 }
 
+#[derive(Clone, Copy, Debug)]
+pub enum MoveKind {
+    Quiet,
+    PawnDoublePush,
+    KingCastle,
+    QueenCastle,
+    Capture,
+    EnPassant,
+    PromoRook,
+    PromoKnight,
+    PromoBishop,
+    PromoQueen,
+    CapturePromoRook,
+    CapturePromoKnight,
+    CapturePromoBishop,
+    CapturePromoQueen,
+}
+
+#[derive(Clone, Copy)]
+pub struct Move {
+    from: Square,
+    to: Square,
+    kind: MoveKind,
+}
+
+pub struct Board {
+    w_pawns: BitBoard,
+    w_rooks: BitBoard,
+    w_knights: BitBoard,
+    w_bishops: BitBoard,
+    w_queen: BitBoard,
+    w_king: BitBoard,
+    b_pawns: BitBoard,
+    b_rooks: BitBoard,
+    b_knights: BitBoard,
+    b_bishops: BitBoard,
+    b_queen: BitBoard,
+    b_king: BitBoard,
+    enpassant: Option<Square>,
+    halfmove_clock: u8,
+    fullmove_clock: u32,
+    castling: u8,
+    turn: Side,
+}
+
 impl From<Square> for u8 {
     fn from(value: Square) -> Self {
         value as u8
+    }
+}
+
+impl From<Square> for usize {
+    fn from(value: Square) -> Self {
+        value as u8 as usize
     }
 }
 
@@ -56,6 +143,13 @@ impl From<BitBoard> for u64 {
 impl From<u64> for BitBoard {
     fn from(value: u64) -> Self {
         Self { board: value }
+    }
+}
+
+impl ops::Not for BitBoard {
+    type Output = BitBoard;
+    fn not(self) -> Self::Output {
+        BitBoard { board: !self.board }
     }
 }
 
@@ -207,6 +301,78 @@ impl fmt::Debug for BitBoard {
     }
 }
 
+
+macro_rules! highlight_white {
+    ($($arg:tt)*) => {
+        format!("\x1b[30;107m{}\x1b[0m", format_args!($($arg)*))
+    };
+}
+
+macro_rules! highlight_black {
+    ($($arg:tt)*) => {
+        format!("\x1b[97;40m{}\x1b[0m", format_args!($($arg)*))
+    };
+}
+
+impl fmt::Debug for Board {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let mut outstr = String::new();
+        for rank in (0..8).rev() {
+            outstr += &format!("{} ", rank + 1);
+            let mut rank_squares: Vec<String> = vec![];
+            for file in 0..8 {
+                let square: Square = Square::from(rank * 8 + file);
+                if self.w_pawns.get_bit(square) > 0 {
+                    rank_squares.push(highlight_white!("P"));
+                } else if self.w_rooks.get_bit(square) > 0 {
+                    rank_squares.push(highlight_white!("R"));
+                } else if self.w_knights.get_bit(square) > 0 {
+                    rank_squares.push(highlight_white!("N"));
+                } else if self.w_bishops.get_bit(square) > 0 {
+                    rank_squares.push(highlight_white!("B"));
+                } else if self.w_queen.get_bit(square) > 0 {
+                    rank_squares.push(highlight_white!("Q"));
+                } else if self.w_king.get_bit(square) > 0 {
+                    rank_squares.push(highlight_white!("K"));
+                } else if self.b_pawns.get_bit(square) > 0 {
+                    rank_squares.push(highlight_black!("P"));
+                } else if self.b_rooks.get_bit(square) > 0 {
+                    rank_squares.push(highlight_black!("R"));
+                } else if self.b_knights.get_bit(square) > 0 {
+                    rank_squares.push(highlight_black!("N"));
+                } else if self.b_bishops.get_bit(square) > 0 {
+                    rank_squares.push(highlight_black!("B"));
+                } else if self.b_queen.get_bit(square) > 0 {
+                    rank_squares.push(highlight_black!("Q"));
+                } else if self.b_king.get_bit(square) > 0 {
+                    rank_squares.push(highlight_black!("K"));
+                } else {
+                    rank_squares.push("X".to_string());
+                }
+            }
+            outstr += &rank_squares.join(" ");
+            outstr += "\n";
+        }
+        outstr += "  A B C D E F G H\n";
+        outstr += &format!("turn: {}", self.turn);
+        write!(f, "{}", outstr)
+    }
+}
+
+impl Square {
+    pub fn rank(self) -> u8 {
+        (self as u8) / 8
+    }
+
+    pub fn file(self) -> u8 {
+        (self as u8) % 8
+    }
+
+    pub fn new(rank: u8, file: u8) -> Self {
+        Square::from(rank * 8 + file)
+    }
+}
+
 impl BitBoard {
     pub const fn new(board: u64) -> Self {
         Self { board }
@@ -216,6 +382,12 @@ impl BitBoard {
         ((self.board >> idx.into()) & 1) as u8
     }
 
+    pub fn active_squares_iter(&self) -> impl Iterator<Item = Square> {
+        (0..64)
+            .filter(|pos| self.board & (1 << pos) > 0)
+            .map(Square::from)
+    }
+
     pub fn get_next_pos(&self, start: Square) -> Option<Square> {
         for pos in (start as u8)..=63 {
             if self.board & (1 << pos) > 0 {
@@ -223,5 +395,264 @@ impl BitBoard {
             }
         }
         None
+    }
+}
+
+impl Move {
+    pub fn new(from: Square, to: Square, kind: MoveKind) -> Self {
+        Self { from, to, kind }
+    }
+
+    pub fn from(&self) -> Square {
+        self.from
+    }
+
+    pub fn to(&self) -> Square {
+        self.to
+    }
+
+    pub fn kind(&self) -> MoveKind {
+        self.kind
+    }
+}
+
+fn calc_blocker_key(mask: &BitBoard, blockers: &BitBoard) -> usize {
+    let mut key: usize = 0;
+    for (key_bit, mask_sq) in mask.active_squares_iter().enumerate() {
+        if blockers.get_bit(mask_sq) > 0 {
+            key |= 1 << key_bit;
+        }
+    }
+    key
+}
+
+impl Board {
+    pub fn new() -> Self {
+        Self {
+            w_pawns: BitBoard::new(0b11111111 << Square::A2 as u8),
+            w_rooks: BitBoard::new(1 << Square::A1 as u8 | 1 << Square::H1 as u8),
+            w_knights: BitBoard::new(1 << Square::B1 as u8 | 1 << Square::G1 as u8),
+            w_bishops: BitBoard::new(1 << Square::C1 as u8 | 1 << Square::F1 as u8),
+            w_queen: BitBoard::new(1 << Square::D1 as u8),
+            w_king: BitBoard::new(1 << Square::E1 as u8),
+            b_pawns: BitBoard::new(0b11111111 << Square::A7 as u8),
+            b_rooks: BitBoard::new(1 << Square::A8 as u8 | 1 << Square::H8 as u8),
+            b_knights: BitBoard::new(1 << Square::B8 as u8 | 1 << Square::G8 as u8),
+            b_bishops: BitBoard::new(1 << Square::C8 as u8 | 1 << Square::F8 as u8),
+            b_queen: BitBoard::new(1 << Square::D8 as u8),
+            b_king: BitBoard::new(1 << Square::E8 as u8),
+            enpassant: None,
+            halfmove_clock: 0,
+            fullmove_clock: 0,
+            castling: 0b1111,
+            turn: Side::White,
+        }
+    }
+
+    pub fn all_whites(&self) -> BitBoard {
+        self.w_pawns | self.w_rooks | self.w_knights | self.w_bishops | self.w_queen | self.w_king
+    }
+
+    pub fn all_blacks(&self) -> BitBoard {
+        self.b_pawns | self.b_rooks | self.b_knights | self.b_bishops | self.b_queen | self.b_king
+    }
+
+    pub fn gen_pseudo_legal_moves(&self) -> Vec<Move> {
+        let mut moves = vec![];
+        let friendlies: BitBoard = match self.turn {
+            Side::White => self.all_whites(),
+            Side::Black => self.all_blacks(),
+        };
+        let enemies: BitBoard = match self.turn {
+            Side::White => self.all_blacks(),
+            Side::Black => self.all_whites(),
+        };
+        let all_pieces: BitBoard = friendlies | enemies;
+
+        // Pawn attack
+        let pawn_board: &BitBoard = match self.turn {
+            Side::White => &self.w_pawns,
+            Side::Black => &self.b_pawns,
+        };
+        let pawn_attack_boards: &[BitBoard; 64] = match self.turn {
+            Side::White => &WPAWN_ATTACKS,
+            Side::Black => &BPAWN_ATTACKS,
+        };
+        for from_sq in pawn_board.active_squares_iter() {
+            let attack_board = pawn_attack_boards[usize::from(from_sq)] & enemies;
+            for attack_sq in attack_board.active_squares_iter() {
+                if attack_sq.rank() != RANK_1 || attack_sq.rank() != RANK_8 {
+                    moves.push(Move::new(from_sq, attack_sq, MoveKind::Capture))
+                } else {
+                    moves.extend([
+                        Move::new(from_sq, attack_sq, MoveKind::CapturePromoRook),
+                        Move::new(from_sq, attack_sq, MoveKind::CapturePromoBishop),
+                        Move::new(from_sq, attack_sq, MoveKind::CapturePromoKnight),
+                        Move::new(from_sq, attack_sq, MoveKind::CapturePromoQueen),
+                    ]);
+                }
+            }
+        }
+        // Pawn push + EP
+        let pawn_dir = match self.turn {
+            Side::White => 1,
+            Side::Black => u8::MAX,
+        };
+        for from_sq in pawn_board.active_squares_iter() {
+            let to_rank = from_sq.rank().wrapping_add(pawn_dir);
+            if !(RANK_1..=RANK_8).contains(&to_rank) {
+                continue;
+            }
+            let to_sq = Square::new(to_rank, from_sq.file());
+            if all_pieces.get_bit(to_sq) == 1 {
+                continue;
+            }
+            if to_sq.rank() == RANK_1 || to_sq.rank() == RANK_8 {
+                moves.extend([
+                    Move::new(from_sq, to_sq, MoveKind::PromoRook),
+                    Move::new(from_sq, to_sq, MoveKind::PromoBishop),
+                    Move::new(from_sq, to_sq, MoveKind::PromoKnight),
+                    Move::new(from_sq, to_sq, MoveKind::PromoQueen),
+                ]);
+            } else {
+                moves.push(Move::new(from_sq, to_sq, MoveKind::Quiet));
+            }
+            if (self.turn == Side::White && from_sq.rank() == RANK_2)
+                || (self.turn == Side::Black && from_sq.rank() == RANK_7)
+            {
+                let dpush_sq = Square::new(to_rank.wrapping_add(pawn_dir), from_sq.file());
+                if all_pieces.get_bit(dpush_sq) == 1 {
+                    continue;
+                }
+                moves.push(Move::new(from_sq, dpush_sq, MoveKind::PawnDoublePush));
+            }
+        }
+        // enpassant
+        if let Some(ep_sq) = self.enpassant {
+            let mut ep_from: Vec<Square> = vec![];
+            let ep_rank = ep_sq.rank().wrapping_sub(pawn_dir);
+            if ep_sq.file() != FILE_A {
+                ep_from.push(Square::new(ep_rank, ep_sq.file() - 1));
+            }
+            if ep_sq.file() != FILE_H {
+                ep_from.push(Square::new(ep_rank, ep_sq.file() + 1));
+            }
+            for from_sq in ep_from {
+                if pawn_board.get_bit(from_sq) > 0 {
+                    moves.push(Move::new(from_sq, ep_sq, MoveKind::EnPassant));
+                }
+            }
+        }
+        // knights
+        let knight_board: &BitBoard = match self.turn {
+            Side::White => &self.w_knights,
+            Side::Black => &self.b_knights,
+        };
+        for from_sq in knight_board.active_squares_iter() {
+            let attack_board = KNIGHT_ATTACKS[from_sq as usize] & !friendlies;
+            for to_sq in attack_board.active_squares_iter() {
+                let kind = if enemies.get_bit(to_sq) > 0 {
+                    MoveKind::Capture
+                } else {
+                    MoveKind::Quiet
+                };
+                moves.push(Move::new(from_sq, to_sq, kind));
+            }
+        }
+        // kings
+        let king_board: &BitBoard = match self.turn {
+            Side::White => &self.w_king,
+            Side::Black => &self.b_king,
+        };
+        for from_sq in king_board.active_squares_iter() {
+            let attack_board = KING_ATTACKS[from_sq as usize] & !friendlies;
+            for to_sq in attack_board.active_squares_iter() {
+                let kind = if enemies.get_bit(to_sq) > 0 {
+                    MoveKind::Capture
+                } else {
+                    MoveKind::Quiet
+                };
+                moves.push(Move::new(from_sq, to_sq, kind));
+            }
+        }
+        // rooks + horizontal queens
+        let rook_board: BitBoard = match self.turn {
+            Side::White => self.w_rooks | self.w_queen,
+            Side::Black => self.b_rooks | self.b_queen,
+        };
+        for from_sq in rook_board.active_squares_iter() {
+            let mask = ROOK_BLOCKER_MASKS[from_sq as usize];
+            let blockers = all_pieces & mask;
+            let blocker_idx = calc_blocker_key(&mask, &blockers);
+            let attack_board =
+                ROOK_ATTACKS[from_sq as usize][blocker_idx] & !(blockers & friendlies);
+            for to_sq in attack_board.active_squares_iter() {
+                let kind = if enemies.get_bit(to_sq) > 0 {
+                    MoveKind::Capture
+                } else {
+                    MoveKind::Quiet
+                };
+                moves.push(Move::new(from_sq, to_sq, kind));
+            }
+        }
+        // bishops + diagonal queens
+        let bishop_board: BitBoard = match self.turn {
+            Side::White => self.w_bishops | self.w_queen,
+            Side::Black => self.b_bishops | self.b_queen,
+        };
+        for from_sq in bishop_board.active_squares_iter() {
+            let mask = BISHOP_BLOCKER_MASKS[from_sq as usize];
+            let blockers = all_pieces & mask;
+            let blocker_idx = calc_blocker_key(&mask, &blockers);
+            let attack_board =
+                BISHOP_ATTACKS[from_sq as usize][blocker_idx] & !(blockers & friendlies);
+            for to_sq in attack_board.active_squares_iter() {
+                let kind = if enemies.get_bit(to_sq) > 0 {
+                    MoveKind::Capture
+                } else {
+                    MoveKind::Quiet
+                };
+                moves.push(Move::new(from_sq, to_sq, kind));
+            }
+        }
+        // castling
+        if self.turn == Side::White {
+            if (self.castling & 0b1000) > 0 {
+                // white king side
+                if (all_pieces.get_bit(Square::F1) | all_pieces.get_bit(Square::G1)) == 0 {
+                    moves.push(Move::new(Square::E1, Square::G1, MoveKind::KingCastle));
+                }
+            }
+            if (self.castling & 0b0100) > 0 {
+                // white queen side
+                if (all_pieces.get_bit(Square::B1)
+                    | all_pieces.get_bit(Square::C1)
+                    | all_pieces.get_bit(Square::D1))
+                    == 0
+                {
+                    moves.push(Move::new(Square::E1, Square::C1, MoveKind::QueenCastle));
+                }
+            }
+        }
+        if self.turn == Side::Black {
+            if (self.castling & 0b0010) > 0 {
+                // black king side
+                if (all_pieces.get_bit(Square::F8) | all_pieces.get_bit(Square::G8)) == 0 {
+                    moves.push(Move::new(Square::E8, Square::G8, MoveKind::KingCastle));
+                }
+            }
+            if (self.castling & 0b0001) > 0 {
+                // black queen side
+                if (all_pieces.get_bit(Square::B8)
+                    | all_pieces.get_bit(Square::C8)
+                    | all_pieces.get_bit(Square::D8))
+                    == 0
+                {
+                    moves.push(Move::new(Square::E8, Square::C8, MoveKind::QueenCastle));
+                }
+            }
+        }
+
+        moves
     }
 }
