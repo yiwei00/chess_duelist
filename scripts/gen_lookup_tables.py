@@ -251,6 +251,21 @@ def main():
 
     # # visualize mask and blocker
     import random
+
+    print("Sample rook blocker + attack: ", file=sys.stderr)
+    pos_to_see = random.choice(list(range(64)))
+    print(f"pos picked: {to_rank_file(pos_to_see)}", file=sys.stderr)
+    attacks = rook_attacks[pos_to_see]
+    rand_code = random.choice(list(range(len(attacks))))
+    print("Rays: ", file=sys.stderr)
+    print_bitboard(output["rook_rays"][pos_to_see])
+    print("Blockers: ", file=sys.stderr)
+    print_bitboard(blocker_code_to_bitboard(
+        rook_blocker_masks[pos_to_see], rand_code
+    ), outfile=sys.stderr)
+    print("Attack: ", file=sys.stderr)
+    print_bitboard(attacks[rand_code], outfile=sys.stderr)
+
     print("Sample bishop blocker + attack: ", file=sys.stderr)
     pos_to_see = random.choice(list(range(64)))
     print(f"pos picked: {to_rank_file(pos_to_see)}", file=sys.stderr)
