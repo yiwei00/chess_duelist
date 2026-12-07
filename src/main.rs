@@ -3,11 +3,11 @@ mod board;
 #[rustfmt::skip]
 mod lookup_tables;
 
-use board::Board;
+use board::Position;
 
 fn main() {
-    let game_state = Board::new();
-    for moves in game_state.gen_pseudo_legal_moves() {
+    let game_state = Position::new();
+    for moves in game_state.gen_legal_moves() {
         println!(
             "from: {:?}, to: {:?}, kind: {:?}",
             moves.from(),

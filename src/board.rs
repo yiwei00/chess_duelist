@@ -1,10 +1,11 @@
 use crate::lookup_tables::*;
+use anyhow::{Context, Result, bail};
 use core::fmt;
 use std::{mem::transmute, ops};
 
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 pub struct BitBoard {
-    board: u64,
+    data: u64,
 }
 
 #[allow(dead_code)]
@@ -79,6 +80,22 @@ pub enum MoveKind {
     CapturePromoQueen,
 }
 
+#[derive(Clone, Copy, Debug)]
+pub enum PieceKind {
+    WPawn,
+    WRook,
+    WKnight,
+    WBishop,
+    WQueen,
+    WKing,
+    BPawn,
+    BRook,
+    BKnight,
+    BBishop,
+    BQueen,
+    BKing,
+}
+
 #[derive(Clone, Copy)]
 pub struct Move {
     from: Square,
@@ -100,6 +117,11 @@ pub struct Board {
     b_bishops: BitBoard,
     b_queen: BitBoard,
     b_king: BitBoard,
+}
+
+#[derive(Clone, PartialEq, Eq)]
+pub struct Position {
+    board: Board,
     enpassant: Option<Square>,
     halfmove_clock: u8,
     fullmove_clock: u32,
@@ -137,20 +159,20 @@ impl fmt::Display for Side {
 
 impl From<BitBoard> for u64 {
     fn from(value: BitBoard) -> Self {
-        value.board
+        value.data
     }
 }
 
 impl From<u64> for BitBoard {
     fn from(value: u64) -> Self {
-        Self { board: value }
+        Self { data: value }
     }
 }
 
 impl ops::Not for BitBoard {
     type Output = BitBoard;
     fn not(self) -> Self::Output {
-        BitBoard { board: !self.board }
+        BitBoard { data: !self.data }
     }
 }
 
@@ -161,7 +183,7 @@ where
     type Output = BitBoard;
     fn bitand(self, rhs: T) -> Self::Output {
         BitBoard {
-            board: self.board & rhs,
+            data: self.data & rhs,
         }
     }
 }
@@ -170,7 +192,7 @@ impl ops::BitAnd<BitBoard> for BitBoard {
     type Output = BitBoard;
     fn bitand(self, rhs: BitBoard) -> BitBoard {
         BitBoard {
-            board: self.board & rhs.board,
+            data: self.data & rhs.data,
         }
     }
 }
@@ -191,7 +213,7 @@ where
     type Output = BitBoard;
     fn bitor(self, rhs: T) -> Self::Output {
         BitBoard {
-            board: self.board | rhs,
+            data: self.data | rhs,
         }
     }
 }
@@ -200,7 +222,7 @@ impl ops::BitOr<BitBoard> for BitBoard {
     type Output = BitBoard;
     fn bitor(self, rhs: BitBoard) -> BitBoard {
         BitBoard {
-            board: self.board | rhs.board,
+            data: self.data | rhs.data,
         }
     }
 }
@@ -221,7 +243,7 @@ where
     type Output = BitBoard;
     fn bitxor(self, rhs: T) -> Self::Output {
         BitBoard {
-            board: self.board ^ rhs,
+            data: self.data ^ rhs,
         }
     }
 }
@@ -230,7 +252,7 @@ impl ops::BitXor<BitBoard> for BitBoard {
     type Output = BitBoard;
     fn bitxor(self, rhs: BitBoard) -> BitBoard {
         BitBoard {
-            board: self.board ^ rhs.board,
+            data: self.data ^ rhs.data,
         }
     }
 }
@@ -250,7 +272,7 @@ where
 {
     type Output = BitBoard;
     fn shl(self, rhs: T) -> BitBoard {
-        (self.board << rhs).into()
+        (self.data << rhs).into()
     }
 }
 
@@ -269,7 +291,7 @@ where
 {
     type Output = BitBoard;
     fn shr(self, rhs: T) -> Self::Output {
-        (self.board >> rhs).into()
+        (self.data >> rhs).into()
     }
 }
 
@@ -353,7 +375,14 @@ impl fmt::Debug for Board {
             outstr += &rank_squares.join(" ");
             outstr += "\n";
         }
-        outstr += "  A B C D E F G H\n";
+        outstr += "  A B C D E F G H";
+        write!(f, "{}", outstr)
+    }
+}
+
+impl fmt::Debug for Position {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let mut outstr = format!("{:?}\n", self.board);
         outstr += &format!("turn: {}", self.turn);
         write!(f, "{}", outstr)
     }
@@ -372,39 +401,82 @@ impl Square {
         Square::from(rank * 8 + file)
     }
 
-    pub fn from_algebraic(algebraic: &str) -> Self {
+    pub fn from_algebraic(algebraic: &str) -> Result<Self> {
         let normalized = algebraic.to_ascii_lowercase();
         if normalized.len() != 2 {
-            panic!(
+            bail!(
                 "improper length for algebraic notation {}",
                 normalized.len()
-            );
+            )
         }
         match normalized.as_bytes() {
-            [rank @ b'a'..=b'h', file @ b'0'..=b'8'] => Self::new(rank - b'a', file - b'0'),
-            _ => panic!("algebraic notation improperly formatted `{algebraic}`"),
+            [rank @ b'a'..=b'h', file @ b'0'..=b'8'] => Ok(Self::new(rank - b'a', file - b'0')),
+            _ => bail!("algebraic notation improperly formatted `{algebraic}`"),
+        }
+    }
+}
+
+impl MoveKind {
+    pub fn is_capture(&self) -> bool {
+        matches!(
+            self,
+            Self::Capture
+                | Self::CapturePromoRook
+                | Self::CapturePromoKnight
+                | Self::CapturePromoBishop
+                | Self::CapturePromoQueen
+                | Self::EnPassant
+        )
+    }
+}
+
+impl PieceKind {
+    pub fn side(&self) -> Side {
+        match self {
+            Self::WPawn
+            | Self::WRook
+            | Self::WKnight
+            | Self::WBishop
+            | Self::WQueen
+            | Self::WKing => Side::White,
+            Self::BPawn
+            | Self::BRook
+            | Self::BKnight
+            | Self::BBishop
+            | Self::BQueen
+            | Self::BKing => Side::Black,
         }
     }
 }
 
 impl BitBoard {
-    pub const fn new(board: u64) -> Self {
-        Self { board }
+    pub const fn new(data: u64) -> Self {
+        Self { data }
+    }
+
+    pub const fn zero() -> Self {
+        Self { data: 0u64 }
+    }
+
+    pub fn with(self, sq: Square) -> Self {
+        Self {
+            data: self.data | (1 << sq as usize),
+        }
     }
 
     pub fn get_bit<T: Into<u8> + Copy>(&self, idx: T) -> u8 {
-        ((self.board >> idx.into()) & 1) as u8
+        ((self.data >> idx.into()) & 1) as u8
     }
 
     pub fn active_squares_iter(&self) -> impl Iterator<Item = Square> {
         (0..64)
-            .filter(|pos| self.board & (1 << pos) > 0)
+            .filter(|pos| self.data & (1 << pos) > 0)
             .map(Square::from)
     }
 
     pub fn get_next_pos(&self, start: Square) -> Option<Square> {
         for pos in (start as u8)..=63 {
-            if self.board & (1 << pos) > 0 {
+            if self.data & (1 << pos) > 0 {
                 return Some(Square::from(pos));
             }
         }
@@ -441,81 +513,369 @@ fn calc_blocker_key(mask: &BitBoard, blockers: &BitBoard) -> usize {
 }
 
 impl Board {
-    pub fn new() -> Self {
-        Self::from_fen(
-            "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"
-        )
+    pub fn all_whites(&self) -> BitBoard {
+        self.w_pawns | self.w_rooks | self.w_knights | self.w_bishops | self.w_queen | self.w_king
     }
 
-    pub fn from_fen(fen: &str) -> Self {
+    pub fn all_blacks(&self) -> BitBoard {
+        self.b_pawns | self.b_rooks | self.b_knights | self.b_bishops | self.b_queen | self.b_king
+    }
+
+    pub fn all_pieces(&self) -> BitBoard {
+        self.all_whites() | self.all_blacks()
+    }
+
+    pub fn get_attack_board(&self, side: Side) -> BitBoard {
+        let mut attack_board = BitBoard::zero();
+        let all_pieces = self.all_pieces();
+
+        // pawn attacks
+        let enemy_pawns: &BitBoard = match side {
+            Side::White => &self.w_pawns,
+            Side::Black => &self.b_pawns,
+        };
+        let enemy_pawn_attacks: &[BitBoard; 64] = match side {
+            Side::White => &WPAWN_ATTACKS,
+            Side::Black => &BPAWN_ATTACKS,
+        };
+        for pawn_pos in enemy_pawns.active_squares_iter() {
+            attack_board |= enemy_pawn_attacks[pawn_pos as usize];
+        }
+
+        // knight attacks
+        let enemy_knights: &BitBoard = match side {
+            Side::White => &self.w_knights,
+            Side::Black => &self.b_knights,
+        };
+        for knight_pos in enemy_knights.active_squares_iter() {
+            attack_board |= KNIGHT_ATTACKS[knight_pos as usize];
+        }
+
+        // horizontal attacks
+        let enemy_rook_queens: BitBoard = match side {
+            Side::White => self.w_rooks | self.w_queen,
+            Side::Black => self.b_rooks | self.b_queen,
+        };
+        for rook_pos in enemy_rook_queens.active_squares_iter() {
+            let mask = ROOK_BLOCKER_MASKS[rook_pos as usize];
+            let blockers = all_pieces & mask;
+            let blocker_idx = calc_blocker_key(&mask, &blockers);
+            attack_board |= ROOK_ATTACKS[rook_pos as usize][blocker_idx];
+        }
+
+        // diagonal attacks
+        let enemy_bishop_queens: BitBoard = match side {
+            Side::White => self.w_bishops | self.w_queen,
+            Side::Black => self.b_bishops | self.b_queen,
+        };
+        for bishop_pos in enemy_bishop_queens.active_squares_iter() {
+            let mask = BISHOP_BLOCKER_MASKS[bishop_pos as usize];
+            let blockers = all_pieces & mask;
+            let blocker_idx = calc_blocker_key(&mask, &blockers);
+            attack_board |= BISHOP_ATTACKS[bishop_pos as usize][blocker_idx];
+        }
+
+        // King attacks
+        let enemey_king = match side {
+            Side::White => self.w_king,
+            Side::Black => self.b_king,
+        };
+        for king_pos in enemey_king.active_squares_iter() {
+            attack_board |= KING_ATTACKS[king_pos as usize];
+        }
+
+        attack_board
+    }
+
+    pub fn is_in_check(&self, side: Side) -> bool {
+        let enemy_attacks = match side {
+            Side::White => self.get_attack_board(Side::Black),
+            Side::Black => self.get_attack_board(Side::White),
+        };
+        let active_king: &BitBoard = match side {
+            Side::White => &self.w_king,
+            Side::Black => &self.b_king,
+        };
+        (*active_king & enemy_attacks).data > 0
+    }
+
+    pub fn piece_at(&self, sq: Square) -> Option<PieceKind> {
+        for pos in self.w_pawns.active_squares_iter() {
+            if sq == pos {
+                return Some(PieceKind::WPawn);
+            }
+        }
+        for pos in self.w_rooks.active_squares_iter() {
+            if sq == pos {
+                return Some(PieceKind::WRook);
+            }
+        }
+        for pos in self.w_knights.active_squares_iter() {
+            if sq == pos {
+                return Some(PieceKind::WKnight);
+            }
+        }
+        for pos in self.w_bishops.active_squares_iter() {
+            if sq == pos {
+                return Some(PieceKind::WBishop);
+            }
+        }
+        for pos in self.w_queen.active_squares_iter() {
+            if sq == pos {
+                return Some(PieceKind::WQueen);
+            }
+        }
+        for pos in self.w_king.active_squares_iter() {
+            if sq == pos {
+                return Some(PieceKind::WKing);
+            }
+        }
+
+        for pos in self.b_pawns.active_squares_iter() {
+            if sq == pos {
+                return Some(PieceKind::BPawn);
+            }
+        }
+        for pos in self.b_rooks.active_squares_iter() {
+            if sq == pos {
+                return Some(PieceKind::BRook);
+            }
+        }
+        for pos in self.b_knights.active_squares_iter() {
+            if sq == pos {
+                return Some(PieceKind::BKnight);
+            }
+        }
+        for pos in self.b_bishops.active_squares_iter() {
+            if sq == pos {
+                return Some(PieceKind::BBishop);
+            }
+        }
+        for pos in self.b_queen.active_squares_iter() {
+            if sq == pos {
+                return Some(PieceKind::BQueen);
+            }
+        }
+        for pos in self.b_king.active_squares_iter() {
+            if sq == pos {
+                return Some(PieceKind::BKing);
+            }
+        }
+
+        None
+    }
+
+    pub fn get_mut_bitboard(&mut self, piece: PieceKind) -> &mut BitBoard {
+        match piece {
+            PieceKind::WPawn => &mut self.w_pawns,
+            PieceKind::WRook => &mut self.w_rooks,
+            PieceKind::WKnight => &mut self.w_knights,
+            PieceKind::WBishop => &mut self.w_bishops,
+            PieceKind::WQueen => &mut self.w_queen,
+            PieceKind::WKing => &mut self.w_king,
+            PieceKind::BPawn => &mut self.b_pawns,
+            PieceKind::BRook => &mut self.b_rooks,
+            PieceKind::BKnight => &mut self.b_knights,
+            PieceKind::BBishop => &mut self.b_bishops,
+            PieceKind::BQueen => &mut self.b_queen,
+            PieceKind::BKing => &mut self.b_king,
+        }
+    }
+
+    pub fn pop_piece(&mut self, sq: Square) -> Option<PieceKind> {
+        let piece_opt = self.piece_at(sq);
+        if let Some(piece) = piece_opt {
+            let to_update = self.get_mut_bitboard(piece);
+            *to_update &= !(1u64 << sq as usize);
+        }
+        piece_opt
+    }
+
+    pub fn upsert_piece(&mut self, piece: PieceKind, sq: Square) {
+        self.pop_piece(sq);
+        let to_update = self.get_mut_bitboard(piece);
+        *to_update |= 1u64 << sq as usize;
+    }
+
+    // physically moves the piece at `from` into `to`
+    // panics if `from` is empty, replaces any piece at `to`
+    pub fn move_piece(&mut self, from: Square, to: Square) {
+        let popped = self.pop_piece(from).unwrap();
+        self.upsert_piece(popped, to);
+    }
+
+    pub fn apply_move(&mut self, mv: Move) {
+        match mv.kind() {
+            MoveKind::Quiet | MoveKind::PawnDoublePush | MoveKind::Capture => {
+                self.move_piece(mv.from(), mv.to());
+            }
+            MoveKind::KingCastle => {
+                // castle side only differs on rank
+                let rank = mv.from().rank();
+                // move king
+                self.move_piece(mv.from(), mv.to());
+                // move rook
+                self.move_piece(Square::new(rank, FILE_H), Square::new(rank, FILE_F));
+            }
+            MoveKind::QueenCastle => {
+                // castle side only differs on rank
+                let rank = mv.from().rank();
+                // move king
+                self.move_piece(mv.from(), mv.to());
+                // move rook
+                self.move_piece(Square::new(rank, FILE_A), Square::new(rank, FILE_D));
+            }
+            MoveKind::EnPassant => {
+                // remove captured pawn
+                let ep_rank = mv.from().rank();
+                let ep_file = mv.to().file();
+                self.pop_piece(Square::new(ep_rank, ep_file));
+                // move pawn
+                self.move_piece(mv.from(), mv.to());
+            }
+            MoveKind::PromoRook | MoveKind::CapturePromoRook => {
+                let promo_piece = self.pop_piece(mv.from()).unwrap();
+                match promo_piece.side() {
+                    Side::White => self.upsert_piece(PieceKind::WRook, mv.to()),
+                    Side::Black => self.upsert_piece(PieceKind::BRook, mv.to()),
+                }
+            }
+            MoveKind::PromoKnight | MoveKind::CapturePromoKnight => {
+                let promo_piece = self.pop_piece(mv.from()).unwrap();
+                match promo_piece.side() {
+                    Side::White => self.upsert_piece(PieceKind::WKnight, mv.to()),
+                    Side::Black => self.upsert_piece(PieceKind::BKnight, mv.to()),
+                }
+            }
+            MoveKind::PromoBishop | MoveKind::CapturePromoBishop => {
+                let promo_piece = self.pop_piece(mv.from()).unwrap();
+                match promo_piece.side() {
+                    Side::White => self.upsert_piece(PieceKind::WBishop, mv.to()),
+                    Side::Black => self.upsert_piece(PieceKind::BBishop, mv.to()),
+                }
+            }
+            MoveKind::PromoQueen | MoveKind::CapturePromoQueen => {
+                let promo_piece = self.pop_piece(mv.from()).unwrap();
+                match promo_piece.side() {
+                    Side::White => self.upsert_piece(PieceKind::WQueen, mv.to()),
+                    Side::Black => self.upsert_piece(PieceKind::BQueen, mv.to()),
+                }
+            }
+        }
+    }
+
+    pub fn with_move(self, mv: Move) -> Self {
+        let mut copy = self.clone();
+        copy.apply_move(mv);
+        copy
+    }
+}
+
+impl Position {
+    pub fn new() -> Self {
+        let board = Board {
+            w_pawns: BitBoard::zero()
+                .with(Square::A2)
+                .with(Square::B2)
+                .with(Square::C2)
+                .with(Square::D2)
+                .with(Square::E2)
+                .with(Square::F2)
+                .with(Square::G2)
+                .with(Square::H2),
+            w_rooks: BitBoard::zero().with(Square::A1).with(Square::H1),
+            w_knights: BitBoard::zero().with(Square::B1).with(Square::G1),
+            w_bishops: BitBoard::zero().with(Square::C1).with(Square::F1),
+            w_queen: BitBoard::zero().with(Square::D1),
+            w_king: BitBoard::zero().with(Square::E1),
+            b_pawns: BitBoard::zero()
+                .with(Square::A7)
+                .with(Square::B7)
+                .with(Square::C7)
+                .with(Square::D7)
+                .with(Square::E7)
+                .with(Square::F7)
+                .with(Square::G7)
+                .with(Square::H7),
+            b_rooks: BitBoard::zero().with(Square::A8).with(Square::H8),
+            b_knights: BitBoard::zero().with(Square::B8).with(Square::G8),
+            b_bishops: BitBoard::zero().with(Square::C8).with(Square::F8),
+            b_queen: BitBoard::zero().with(Square::D8),
+            b_king: BitBoard::zero().with(Square::E8),
+        };
+        Self {
+            board,
+            enpassant: None,
+            halfmove_clock: 1,
+            fullmove_clock: 0,
+            castling: 0b1111,
+            turn: Side::White,
+        }
+    }
+
+    pub fn from_fen(fen: &str) -> Result<Self> {
         let fen_parts: Vec<&str> = fen.split_whitespace().collect();
         if fen_parts.len() != 6 {
-            panic!("invalid fen notation: need exactly 6 fields");
+            bail!("need exactly 6 fields");
         }
         let piece_data = fen_parts[0].split('/');
         if piece_data.count() != 8 {
-            panic!("invalid fen notation: piece data incorrect # of ranks")
+            bail!("piece data incorrect # of ranks")
         }
 
-        let mut w_pawns: BitBoard = BitBoard::new(0);
-        let mut w_rooks: BitBoard = BitBoard::new(0);
-        let mut w_knights: BitBoard = BitBoard::new(0);
-        let mut w_bishops: BitBoard = BitBoard::new(0);
-        let mut w_queen: BitBoard = BitBoard::new(0);
-        let mut w_king: BitBoard = BitBoard::new(0);
-        let mut b_pawns: BitBoard = BitBoard::new(0);
-        let mut b_rooks: BitBoard = BitBoard::new(0);
-        let mut b_knights: BitBoard = BitBoard::new(0);
-        let mut b_bishops: BitBoard = BitBoard::new(0);
-        let mut b_queen: BitBoard = BitBoard::new(0);
-        let mut b_king: BitBoard = BitBoard::new(0);
+        let mut board = Board {
+            w_pawns: BitBoard::zero(),
+            w_rooks: BitBoard::zero(),
+            w_knights: BitBoard::zero(),
+            w_bishops: BitBoard::zero(),
+            w_queen: BitBoard::zero(),
+            w_king: BitBoard::zero(),
+            b_pawns: BitBoard::zero(),
+            b_rooks: BitBoard::zero(),
+            b_knights: BitBoard::zero(),
+            b_bishops: BitBoard::zero(),
+            b_queen: BitBoard::zero(),
+            b_king: BitBoard::zero(),
+        };
+
         for (idx, row) in fen_parts[0].split('/').enumerate() {
             let rank = RANK_8.checked_sub(idx as u8).unwrap();
-            let mut sq_counter = 0;
+            let mut file = 0;
             for c in row.chars() {
-                if sq_counter > FILE_H {
-                    panic!(
-                        "invalid fen notation: {}-rank specifies over 8 squares",
-                        rank + 1
-                    );
+                if file > FILE_H {
+                    bail!("rank {} specifies over 8 squares", rank + 1);
                 }
-                let file = FILE_H.checked_sub(sq_counter).unwrap();
                 if c.is_numeric() {
-                    sq_counter += c.to_digit(10).unwrap() as u8;
+                    file += c.to_digit(10).unwrap() as u8;
                     continue;
                 }
-                match c {
-                    'P' => w_pawns |= 1 << (rank * 8 + file),
-                    'R' => w_rooks |= 1 << (rank * 8 + file),
-                    'N' => w_knights |= 1 << (rank * 8 + file),
-                    'B' => w_bishops |= 1 << (rank * 8 + file),
-                    'Q' => w_queen |= 1 << (rank * 8 + file),
-                    'K' => w_king |= 1 << (rank * 8 + file),
-                    'p' => b_pawns |= 1 << (rank * 8 + file),
-                    'r' => b_rooks |= 1 << (rank * 8 + file),
-                    'n' => b_knights |= 1 << (rank * 8 + file),
-                    'b' => b_bishops |= 1 << (rank * 8 + file),
-                    'q' => b_queen |= 1 << (rank * 8 + file),
-                    'k' => b_king |= 1 << (rank * 8 + file),
-                    _ => panic!("invalid fen notation: '{c}' is not a known piece"),
-                }
-                sq_counter += 1;
+                let target_board: &mut BitBoard = match c {
+                    'P' => &mut board.w_pawns,
+                    'R' => &mut board.w_rooks,
+                    'N' => &mut board.w_knights,
+                    'B' => &mut board.w_bishops,
+                    'Q' => &mut board.w_queen,
+                    'K' => &mut board.w_king,
+                    'p' => &mut board.b_pawns,
+                    'r' => &mut board.b_rooks,
+                    'n' => &mut board.b_knights,
+                    'b' => &mut board.b_bishops,
+                    'q' => &mut board.b_queen,
+                    'k' => &mut board.b_king,
+                    _ => bail!("'{c}' is not a known piece"),
+                };
+                *target_board = target_board.with(Square::new(rank, file));
+                file += 1;
             }
-            if sq_counter != 8 {
-                panic!(
-                    "invalid fen notation: {}-rank has insufficient squares",
-                    rank + 1
-                )
+            if file != 8 {
+                bail!("rank {} has insufficient squares", rank + 1)
             }
         }
 
         let turn = match fen_parts[1] {
             "w" | "W" => Side::White,
             "b" | "B" => Side::Black,
-            _ => panic!(
-                "invalid fen notation: '{}' is not a known side",
-                fen_parts[1]
-            ),
+            _ => bail!("'{}' is not a known side", fen_parts[1]),
         };
 
         let mut castling: u8 = 0;
@@ -529,67 +889,52 @@ impl Board {
                     castling = 0;
                     break;
                 }
-                _ => panic!("invalid fen notation: '{c}' is not a known castling option"),
+                _ => bail!("'{c}' is not a known castling option"),
             };
         }
 
         let enpassant: Option<Square> = match fen_parts[3] {
             "-" => None,
-            _ => Some(Square::from_algebraic(fen_parts[3])),
+            _ => {
+                let ep_sq =
+                    Square::from_algebraic(fen_parts[3]).context("parsing en passant sq")?;
+                Some(ep_sq)
+            }
         };
 
         let halfmove_clock: u8 = fen_parts[4].parse().unwrap();
         let fullmove_clock = fen_parts[5].parse().unwrap();
 
-        Self {
-            w_pawns,
-            w_rooks,
-            w_knights,
-            w_bishops,
-            w_queen,
-            w_king,
-            b_pawns,
-            b_rooks,
-            b_knights,
-            b_bishops,
-            b_queen,
-            b_king,
+        Ok(Self {
+            board,
             enpassant,
             halfmove_clock,
             fullmove_clock,
             castling,
             turn,
-        }
+        })
     }
 
     pub fn to_fen(&self) -> String {
         unimplemented!()
     }
 
-    pub fn all_whites(&self) -> BitBoard {
-        self.w_pawns | self.w_rooks | self.w_knights | self.w_bishops | self.w_queen | self.w_king
-    }
-
-    pub fn all_blacks(&self) -> BitBoard {
-        self.b_pawns | self.b_rooks | self.b_knights | self.b_bishops | self.b_queen | self.b_king
-    }
-
-    pub fn gen_pseudo_legal_moves(&self) -> Vec<Move> {
+    fn gen_pseudo_legal_moves(&self) -> Vec<Move> {
         let mut moves = vec![];
         let friendlies: BitBoard = match self.turn {
-            Side::White => self.all_whites(),
-            Side::Black => self.all_blacks(),
+            Side::White => self.board.all_whites(),
+            Side::Black => self.board.all_blacks(),
         };
         let enemies: BitBoard = match self.turn {
-            Side::White => self.all_blacks(),
-            Side::Black => self.all_whites(),
+            Side::White => self.board.all_blacks(),
+            Side::Black => self.board.all_whites(),
         };
-        let all_pieces: BitBoard = friendlies | enemies;
+        let all_pieces: BitBoard = self.board.all_pieces();
 
         // Pawn attack
         let pawn_board: &BitBoard = match self.turn {
-            Side::White => &self.w_pawns,
-            Side::Black => &self.b_pawns,
+            Side::White => &self.board.w_pawns,
+            Side::Black => &self.board.b_pawns,
         };
         let pawn_attack_boards: &[BitBoard; 64] = match self.turn {
             Side::White => &WPAWN_ATTACKS,
@@ -662,8 +1007,8 @@ impl Board {
         }
         // knights
         let knight_board: &BitBoard = match self.turn {
-            Side::White => &self.w_knights,
-            Side::Black => &self.b_knights,
+            Side::White => &self.board.w_knights,
+            Side::Black => &self.board.b_knights,
         };
         for from_sq in knight_board.active_squares_iter() {
             let attack_board = KNIGHT_ATTACKS[from_sq as usize] & !friendlies;
@@ -678,8 +1023,8 @@ impl Board {
         }
         // kings
         let king_board: &BitBoard = match self.turn {
-            Side::White => &self.w_king,
-            Side::Black => &self.b_king,
+            Side::White => &self.board.w_king,
+            Side::Black => &self.board.b_king,
         };
         for from_sq in king_board.active_squares_iter() {
             let attack_board = KING_ATTACKS[from_sq as usize] & !friendlies;
@@ -694,8 +1039,8 @@ impl Board {
         }
         // rooks + horizontal queens
         let rook_board: BitBoard = match self.turn {
-            Side::White => self.w_rooks | self.w_queen,
-            Side::Black => self.b_rooks | self.b_queen,
+            Side::White => self.board.w_rooks | self.board.w_queen,
+            Side::Black => self.board.b_rooks | self.board.b_queen,
         };
         for from_sq in rook_board.active_squares_iter() {
             let mask = ROOK_BLOCKER_MASKS[from_sq as usize];
@@ -714,8 +1059,8 @@ impl Board {
         }
         // bishops + diagonal queens
         let bishop_board: BitBoard = match self.turn {
-            Side::White => self.w_bishops | self.w_queen,
-            Side::Black => self.b_bishops | self.b_queen,
+            Side::White => self.board.w_bishops | self.board.w_queen,
+            Side::Black => self.board.b_bishops | self.board.b_queen,
         };
         for from_sq in bishop_board.active_squares_iter() {
             let mask = BISHOP_BLOCKER_MASKS[from_sq as usize];
@@ -771,5 +1116,48 @@ impl Board {
         }
 
         moves
+    }
+
+    // assumes the move mv is generated from pseudolegal move gen
+    fn is_move_legal(&self, mv: Move) -> bool {
+        let after_move_board = self.board.clone().with_move(mv);
+        if after_move_board.is_in_check(self.turn) {
+            return false;
+        }
+
+        match mv.kind() {
+            MoveKind::KingCastle => {
+                let rank = mv.from().rank();
+                let enemy_attacks = match self.turn {
+                    Side::White => after_move_board.get_attack_board(Side::Black),
+                    Side::Black => after_move_board.get_attack_board(Side::White),
+                };
+                let kcastle_squares = BitBoard::zero()
+                    .with(Square::new(rank, FILE_E))
+                    .with(Square::new(rank, FILE_F))
+                    .with(Square::new(rank, FILE_G));
+                (enemy_attacks & kcastle_squares).data > 0
+            }
+            MoveKind::QueenCastle => {
+                let rank = mv.from().rank();
+                let enemy_attacks = match self.turn {
+                    Side::White => after_move_board.get_attack_board(Side::Black),
+                    Side::Black => after_move_board.get_attack_board(Side::White),
+                };
+                let kcastle_squares = BitBoard::zero()
+                    .with(Square::new(rank, FILE_E))
+                    .with(Square::new(rank, FILE_D))
+                    .with(Square::new(rank, FILE_C));
+                (enemy_attacks & kcastle_squares).data > 0
+            }
+            _ => true,
+        }
+    }
+
+    pub fn gen_legal_moves(&self) -> Vec<Move> {
+        self.gen_pseudo_legal_moves()
+            .into_iter()
+            .filter(|mv| self.is_move_legal(*mv))
+            .collect()
     }
 }
