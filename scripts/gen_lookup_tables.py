@@ -5,12 +5,11 @@ import json
 import argparse
 import sys
 import time
-
-def to_rank_file(pos):
-    return (pos // 8, pos % 8)
-
-def to_pos(rank, file):
-    return rank * 8 + file
+from util import (
+    to_pos,
+    to_rank_file,
+    print_bitboard
+)
 
 def get_bitboard_pos(bitboard):
     return [
@@ -28,19 +27,6 @@ def blocker_code_to_bitboard(blocker_mask, code):
         bit = 1 if (code & (1 << pos_bit)) else 0
         bitboard |= bit << bitboard_bit
     return bitboard
-
-
-def print_bitboard(bitboard, outfile = sys.stdout):
-    for rank in range(8)[::-1]:
-        rank_str = f"{rank+1} "
-        for file in range(8):
-            pos = to_pos(rank, file)
-            if bitboard & (1 << pos):
-                rank_str += "x"
-            else:
-                rank_str += "."
-        outfile.write(rank_str + "\n")
-    outfile.write("  ABCDEFGH" + "\n")
 
 def bound_moves_and_reduce(possible_moves):
     possible_moves = list(set(possible_moves))
