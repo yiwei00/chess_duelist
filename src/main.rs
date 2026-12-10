@@ -1,22 +1,55 @@
 mod board;
+mod perft;
 // lookup table is generated via script, skip when formatting
 #[rustfmt::skip]
 mod lookup_tables;
 
-use board::Position;
+use anyhow::{Context, Result};
+use board::*;
+use clap::Parser;
+use perft::top_level_perft;
 
-fn main() {
-    let init_fen = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
-    let game_state = Position::new();
-    for moves in game_state.gen_legal_moves() {
-        println!(
-            "from: {:?}, to: {:?}, kind: {:?}",
-            moves.from(),
-            moves.to(),
-            moves.kind()
-        );
+/// runs perft
+#[derive(Parser, Debug)]
+#[command(version, about, long_about = None)]
+struct Args {
+    /// optional starting position in FEN
+    #[arg(short, long)]
+    fen: Option<String>,
+
+    /// depth to run perft
+    #[arg(short, long)]
+    depth: u8,
+
+    /// sequence of starting moves
+    #[arg(short, long, value_delimiter = ' ', num_args = 1..)]
+    moves: Option<Vec<String>>,
+}
+
+fn main() -> Result<()> {
+    let args = Args::parse();
+    let mut position = if let Some(fen) = args.fen {
+        Position::from_fen(&fen).context("Invalid fen")?
+    } else {
+        Position::new()
+    };
+    if let Some(moves) = args.moves {
+        for uci_mv in moves {
+            position
+                .make_uci_move(&uci_mv)
+                .context(format!("bad move: {uci_mv}"))?;
+        }
     }
-    let new_position_fen = Position::new().to_fen();
-    println!("{:?}", game_state);
-    println!("{}", new_position_fen == init_fen);
+    let perft_res = top_level_perft(&position, args.depth);
+    for (mv, n) in perft_res.iter() {
+        println!("{mv} {n}");
+    }
+    let total = if perft_res.is_empty() {
+        1
+    } else {
+        perft_res.values().sum::<u64>()
+    };
+    println!();
+    println!("{}", total);
+    Ok(())
 }

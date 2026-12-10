@@ -1,4 +1,4 @@
-use crate::lookup_tables::*;
+use crate::{board::MoveKind::PromoBishop, lookup_tables::*};
 use anyhow::{Context, Result, bail};
 use core::fmt;
 use std::{mem::transmute, ops};
@@ -65,7 +65,7 @@ pub enum Side {
     Black,
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MoveKind {
     Quiet,
     PawnDoublePush,
@@ -83,7 +83,7 @@ pub enum MoveKind {
     CapturePromoQueen,
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PieceKind {
     WPawn,
     WRook,
@@ -104,6 +104,15 @@ pub struct Move {
     from: Square,
     to: Square,
     kind: MoveKind,
+}
+
+#[derive(Clone, Copy)]
+pub struct UnmakeHint {
+    captured: Option<PieceKind>,
+    kind: MoveKind,
+    enpassant: Option<Square>,
+    castling: u8,
+    halfmove_clock: u8,
 }
 
 #[derive(Clone)]
@@ -138,7 +147,7 @@ struct BoardBuilder {
     b_king: BitBoard,
 }
 
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Clone)]
 pub struct Position {
     board: Board,
     enpassant: Option<Square>,
@@ -146,6 +155,7 @@ pub struct Position {
     fullmove_clock: u32,
     castling: u8,
     turn: Side,
+    unmake_hint_stack: Vec<UnmakeHint>,
 }
 
 impl From<Square> for u8 {
@@ -173,6 +183,18 @@ impl fmt::Display for Side {
             Self::Black => "Black",
         };
         write!(f, "{}", side_str)
+    }
+}
+
+impl fmt::Display for Square {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}", self.to_algebraic())
+    }
+}
+
+impl fmt::Display for Move {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}", self.to_uci())
     }
 }
 
@@ -327,10 +349,6 @@ impl PartialEq for Board {
     fn eq(&self, other: &Self) -> bool {
         (0..12).all(|i| self.bitboard_array()[i] == other.bitboard_array()[i])
     }
-
-    fn ne(&self, other: &Self) -> bool {
-        !self.eq(other)
-    }
 }
 
 impl Eq for Board {}
@@ -419,17 +437,38 @@ impl Square {
     }
 
     pub fn from_algebraic(algebraic: &str) -> Result<Self> {
-        let normalized = algebraic.to_ascii_lowercase();
+        let normalized = algebraic.to_lowercase();
         if normalized.len() != 2 {
             bail!(
                 "improper length for algebraic notation {}",
                 normalized.len()
             )
         }
-        match normalized.as_bytes() {
-            [rank @ b'a'..=b'h', file @ b'0'..=b'8'] => Ok(Self::new(rank - b'a', file - b'0')),
-            _ => bail!("algebraic notation improperly formatted `{algebraic}`"),
-        }
+        let file_s = &normalized[0..1];
+        let rank_s = &normalized[1..2];
+        let file = match file_s {
+            "a" => 0,
+            "b" => 1,
+            "c" => 2,
+            "d" => 3,
+            "e" => 4,
+            "f" => 5,
+            "g" => 6,
+            "h" => 7,
+            _ => bail!("{file_s} is not a valid file"),
+        };
+        let rank = match rank_s {
+            "1" => 0,
+            "2" => 1,
+            "3" => 2,
+            "4" => 3,
+            "5" => 4,
+            "6" => 5,
+            "7" => 6,
+            "8" => 7,
+            _ => bail!("{rank_s} is not a valid rank"),
+        };
+        Ok(Square::new(rank, file))
     }
 
     pub fn to_algebraic(self) -> String {
@@ -441,16 +480,39 @@ impl Square {
     }
 }
 
+impl Side {
+    pub fn flip(self) -> Self {
+        match self {
+            Side::White => Side::Black,
+            Side::Black => Side::White,
+        }
+    }
+}
+
 impl MoveKind {
     pub fn is_capture(&self) -> bool {
         matches!(
             self,
-            Self::Capture
-                | Self::CapturePromoRook
-                | Self::CapturePromoKnight
-                | Self::CapturePromoBishop
-                | Self::CapturePromoQueen
-                | Self::EnPassant
+            MoveKind::Capture
+                | MoveKind::CapturePromoBishop
+                | MoveKind::CapturePromoKnight
+                | MoveKind::CapturePromoRook
+                | MoveKind::CapturePromoQueen
+                | MoveKind::EnPassant
+        )
+    }
+
+    pub fn is_promotion(&self) -> bool {
+        matches!(
+            self,
+            MoveKind::PromoRook
+                | MoveKind::PromoKnight
+                | MoveKind::PromoBishop
+                | MoveKind::PromoQueen
+                | MoveKind::CapturePromoRook
+                | MoveKind::CapturePromoKnight
+                | MoveKind::CapturePromoBishop
+                | MoveKind::CapturePromoQueen
         )
     }
 }
@@ -500,6 +562,19 @@ impl PieceKind {
             PieceKind::BQueen => "q".to_string(),
             PieceKind::BKing => "k".to_string(),
         }
+    }
+}
+
+impl Move {
+    pub fn to_uci(self) -> String {
+        let promo = match self.kind() {
+            MoveKind::PromoBishop | MoveKind::CapturePromoBishop => "b",
+            MoveKind::PromoKnight | MoveKind::CapturePromoKnight => "n",
+            MoveKind::PromoRook | MoveKind::CapturePromoRook => "r",
+            MoveKind::PromoQueen | MoveKind::CapturePromoQueen => "q",
+            _ => "",
+        };
+        self.from().to_algebraic() + &self.to().to_algebraic() + promo
     }
 }
 
@@ -586,8 +661,12 @@ impl Board {
         self.all_whites() | self.all_blacks()
     }
 
-    pub fn piece_list(&self) -> [Option<PieceKind>; 64] {
-        self.piece_list
+    pub fn piece_list(&self) -> &[Option<PieceKind>; 64] {
+        &self.piece_list
+    }
+
+    pub fn piece_at(&self, sq: Square) -> Option<PieceKind> {
+        self.piece_list[sq as usize]
     }
 
     pub fn get_attack_board(&self, side: Side) -> BitBoard {
@@ -899,17 +978,18 @@ impl Position {
             fullmove_clock: 1,
             castling: 0b1111,
             turn: Side::White,
+            unmake_hint_stack: vec![],
         }
     }
 
     pub fn from_fen(fen: &str) -> Result<Self> {
         let fen_parts: Vec<&str> = fen.split_whitespace().collect();
         if fen_parts.len() != 6 {
-            bail!("need exactly 6 fields");
+            bail!("fen string contains {} fields, expected 6", fen_parts.len());
         }
         let piece_data = fen_parts[0].split('/');
         if piece_data.count() != 8 {
-            bail!("piece data incorrect # of ranks")
+            bail!("piece placement has incorrect # of ranks")
         }
 
         let mut bb = BoardBuilder::new();
@@ -988,10 +1068,11 @@ impl Position {
             fullmove_clock,
             castling,
             turn,
+            unmake_hint_stack: vec![],
         })
     }
 
-    pub fn to_fen(&self) -> String {
+    pub fn as_fen(&self) -> String {
         let piece_list = self.board.piece_list();
         let mut fen_strings: [String; 6] = [const { String::new() }; 6];
         let mut pieces: [String; 8] = [const { String::new() }; 8];
@@ -1082,7 +1163,7 @@ impl Position {
         for from_sq in pawn_board.active_squares_iter() {
             let attack_board = pawn_attack_boards[usize::from(from_sq)] & enemies;
             for attack_sq in attack_board.active_squares_iter() {
-                if attack_sq.rank() != RANK_1 || attack_sq.rank() != RANK_8 {
+                if attack_sq.rank() != RANK_1 && attack_sq.rank() != RANK_8 {
                     moves.push(Move::new(from_sq, attack_sq, MoveKind::Capture))
                 } else {
                     moves.extend([
@@ -1185,8 +1266,7 @@ impl Position {
             let mask = ROOK_BLOCKER_MASKS[from_sq as usize];
             let blockers = all_pieces & mask;
             let blocker_idx = calc_blocker_key(&mask, &blockers);
-            let attack_board =
-                ROOK_ATTACKS[from_sq as usize][blocker_idx] & !(blockers & friendlies);
+            let attack_board = ROOK_ATTACKS[from_sq as usize][blocker_idx] & !friendlies;
             for to_sq in attack_board.active_squares_iter() {
                 let kind = if enemies.get_bit(to_sq) > 0 {
                     MoveKind::Capture
@@ -1205,8 +1285,7 @@ impl Position {
             let mask = BISHOP_BLOCKER_MASKS[from_sq as usize];
             let blockers = all_pieces & mask;
             let blocker_idx = calc_blocker_key(&mask, &blockers);
-            let attack_board =
-                BISHOP_ATTACKS[from_sq as usize][blocker_idx] & !(blockers & friendlies);
+            let attack_board = BISHOP_ATTACKS[from_sq as usize][blocker_idx] & !friendlies;
             for to_sq in attack_board.active_squares_iter() {
                 let kind = if enemies.get_bit(to_sq) > 0 {
                     MoveKind::Capture
@@ -1275,7 +1354,7 @@ impl Position {
                     .with(Square::new(rank, FILE_E))
                     .with(Square::new(rank, FILE_F))
                     .with(Square::new(rank, FILE_G));
-                (enemy_attacks & kcastle_squares).data > 0
+                (enemy_attacks & kcastle_squares).data == 0
             }
             MoveKind::QueenCastle => {
                 let rank = mv.from().rank();
@@ -1287,7 +1366,7 @@ impl Position {
                     .with(Square::new(rank, FILE_E))
                     .with(Square::new(rank, FILE_D))
                     .with(Square::new(rank, FILE_C));
-                (enemy_attacks & kcastle_squares).data > 0
+                (enemy_attacks & kcastle_squares).data == 0
             }
             _ => true,
         }
@@ -1298,5 +1377,203 @@ impl Position {
             .into_iter()
             .filter(|mv| self.is_move_legal(*mv))
             .collect()
+    }
+
+    pub fn make_move(&mut self, mv: Move) {
+        // remember details for unmake
+        let mut unmake_hint: UnmakeHint = UnmakeHint {
+            captured: None,
+            kind: mv.kind(),
+            enpassant: self.enpassant,
+            halfmove_clock: self.halfmove_clock,
+            castling: self.castling,
+        };
+        if mv.kind() == MoveKind::EnPassant {
+            unmake_hint.captured = Some(match self.turn {
+                Side::White => PieceKind::BPawn,
+                Side::Black => PieceKind::WPawn,
+            });
+        } else if mv.kind().is_capture() {
+            unmake_hint.captured = Some(self.board.piece_at(mv.to()).unwrap());
+        }
+        self.unmake_hint_stack.push(unmake_hint);
+        // set en passant
+        if mv.kind() == MoveKind::PawnDoublePush {
+            let ep_rank = match self.turn {
+                Side::White => mv.from().rank() + 1,
+                Side::Black => mv.from().rank() - 1,
+            };
+            self.enpassant = Some(Square::new(ep_rank, mv.from.file()));
+        } else {
+            self.enpassant = None;
+        }
+        // update castling
+        if (self.castling & 0b1000) > 0
+            && (mv.from() == Square::E1
+                || mv.from() == Square::H1
+                || mv.to() == Square::E1
+                || mv.to() == Square::H1)
+        {
+            self.castling &= !0b1000;
+        }
+        if (self.castling & 0b0100) > 0
+            && (mv.from() == Square::E1
+                || mv.from() == Square::A1
+                || mv.to() == Square::E1
+                || mv.to() == Square::A1)
+        {
+            self.castling &= !0b0100;
+        }
+        if (self.castling & 0b0010) > 0
+            && (mv.from() == Square::E8
+                || mv.from() == Square::H8
+                || mv.to() == Square::E8
+                || mv.to() == Square::H8)
+        {
+            self.castling &= !0b0010;
+        }
+        if (self.castling & 0b0001) > 0
+            && (mv.from() == Square::E8
+                || mv.from() == Square::A8
+                || mv.to() == Square::E8
+                || mv.to() == Square::A8)
+        {
+            self.castling &= !0b0001;
+        }
+        // make the move
+        self.board.apply_move(mv);
+
+        // update state
+        let is_pawn_move = match self.board.piece_at(mv.from()) {
+            Some(piece) => piece == PieceKind::WPawn || piece == PieceKind::BPawn,
+            None => false,
+        };
+        if mv.kind().is_capture() || is_pawn_move {
+            self.halfmove_clock = 0;
+        } else {
+            self.halfmove_clock += 1;
+        }
+        if self.turn == Side::Black {
+            self.fullmove_clock += 1;
+        }
+
+        self.turn = self.turn.flip();
+    }
+
+    pub fn unmake_move(&mut self, mv: Move) {
+        let unmake_hint = self.unmake_hint_stack.pop().unwrap();
+        // handle piece movement:
+        match unmake_hint.kind {
+            MoveKind::KingCastle => {
+                let rank = mv.to().rank();
+                self.board
+                    .move_piece(Square::new(rank, FILE_G), Square::new(rank, FILE_E));
+                self.board
+                    .move_piece(Square::new(rank, FILE_F), Square::new(rank, FILE_H));
+            }
+            MoveKind::QueenCastle => {
+                let rank = mv.to().rank();
+                self.board
+                    .move_piece(Square::new(rank, FILE_C), Square::new(rank, FILE_E));
+                self.board
+                    .move_piece(Square::new(rank, FILE_D), Square::new(rank, FILE_A));
+            }
+            _ => {
+                self.board.move_piece(mv.to(), mv.from());
+            }
+        }
+        // handle captures
+        if let Some(piece) = unmake_hint.captured {
+            match unmake_hint.kind {
+                MoveKind::EnPassant => {
+                    let sq = Square::new(mv.from().rank(), mv.to().file());
+                    self.board.upsert_piece(piece, sq);
+                }
+                _ => {
+                    self.board.upsert_piece(piece, mv.to());
+                }
+            }
+        }
+        // handle promotions
+        match unmake_hint.kind {
+            MoveKind::PromoBishop
+            | MoveKind::CapturePromoBishop
+            | MoveKind::PromoKnight
+            | MoveKind::CapturePromoKnight
+            | MoveKind::PromoRook
+            | MoveKind::CapturePromoRook
+            | MoveKind::PromoQueen
+            | MoveKind::CapturePromoQueen => {
+                let pawn = match self.turn {
+                    Side::White => PieceKind::BPawn,
+                    Side::Black => PieceKind::WPawn,
+                };
+                self.board.upsert_piece(pawn, mv.from());
+            }
+            _ => {}
+        }
+        // update state
+        self.halfmove_clock = unmake_hint.halfmove_clock;
+        self.enpassant = unmake_hint.enpassant;
+        self.castling = unmake_hint.castling;
+        if self.turn == Side::White {
+            self.fullmove_clock -= 1;
+        }
+        self.turn = self.turn.flip();
+    }
+
+    pub fn make_uci_move(&mut self, uci_move: &str) -> Result<()> {
+        let str_len = uci_move.len();
+        if str_len != 4 && str_len != 5 {
+            bail!("uci move str not the right length");
+        }
+        let from = Square::from_algebraic(&uci_move[..2])?;
+        let to = Square::from_algebraic(&uci_move[2..4])?;
+        let promo: Option<&str> = if str_len == 5 {
+            Some(&uci_move[4..5])
+        } else {
+            None
+        };
+
+        let mut move_candidates: Vec<Move> = self.gen_legal_moves();
+        move_candidates.retain(|mv| {
+            mv.from() == from && mv.to() == to && (promo.is_none() != mv.kind().is_promotion())
+        });
+        if let Some(p) = promo {
+            if !"BbNnRrQq".contains(p) {
+                bail!("{p} is not a valid promotion")
+            }
+            move_candidates.retain(|mv| match p {
+                "B" | "b" => {
+                    matches!(
+                        mv.kind(),
+                        MoveKind::PromoBishop | MoveKind::CapturePromoBishop
+                    )
+                }
+                "N" | "n" => {
+                    matches!(
+                        mv.kind(),
+                        MoveKind::PromoKnight | MoveKind::CapturePromoKnight
+                    )
+                }
+                "R" | "r" => {
+                    matches!(mv.kind(), MoveKind::PromoRook | MoveKind::CapturePromoRook)
+                }
+                "Q" | "q" => {
+                    matches!(
+                        mv.kind(),
+                        MoveKind::PromoQueen | MoveKind::CapturePromoQueen
+                    )
+                }
+                _ => false,
+            });
+        }
+        if move_candidates.len() > 1 {
+            unreachable!()
+        } else if move_candidates.is_empty() {
+            bail!("invalid move")
+        }
+        self.make_move(move_candidates[0]);
+        Ok(())
     }
 }
