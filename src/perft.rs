@@ -45,6 +45,11 @@ pub fn stack_perft(position: &Position, max_depth: u8) -> u64 {
     move_count
 }
 
+pub fn perft(position: &Position, max_depth: u8) -> u64 {
+    let mut active = position.clone();
+    perft_r(&mut active, max_depth)
+}
+
 pub fn top_level_perft(position: &Position, max_depth: u8) -> HashMap<String, u64> {
     let mut active = position.clone();
     let mut top_perft_table: HashMap<String, u64> = HashMap::new();
@@ -73,3 +78,9 @@ fn perft_r(position: &mut Position, depth: u8) -> u64 {
     }
     count
 }
+
+
+#[cfg(test)]
+#[path = "tests/perft.rs"]
+mod perft;
+
