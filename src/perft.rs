@@ -79,8 +79,6 @@ fn perft_r(position: &mut Position, depth: u8) -> u64 {
     count
 }
 
-
 #[cfg(test)]
-#[path = "tests/perft.rs"]
-mod perft;
-
+#[path = "tests/perft_tests.rs"]
+mod perft_tests;

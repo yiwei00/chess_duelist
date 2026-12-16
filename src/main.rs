@@ -1,5 +1,6 @@
 mod board;
 mod perft;
+mod zobrist;
 // lookup table is generated via script, skip when formatting
 #[rustfmt::skip]
 mod lookup_tables;
@@ -8,6 +9,7 @@ use anyhow::{Context, Result};
 use board::*;
 use clap::Parser;
 use perft::top_level_perft;
+use zobrist::init_zobrist;
 
 /// runs perft
 #[derive(Parser, Debug)]
@@ -28,10 +30,12 @@ struct Args {
 
 fn main() -> Result<()> {
     let args = Args::parse();
+    init_zobrist(0xFADEDBADD1E);
+
     let mut position = if let Some(fen) = args.fen {
         Position::from_fen(&fen).context("Invalid fen")?
     } else {
-        Position::new()
+        Position::init()
     };
     if let Some(moves) = args.moves {
         for uci_mv in moves {
