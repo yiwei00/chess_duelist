@@ -610,6 +610,23 @@ impl PieceKind {
             PieceKind::BKing => "k".to_string(),
         }
     }
+
+    pub fn material_value(self) -> f32 {
+        match self {
+            PieceKind::WPawn => 1f32,
+            PieceKind::WRook => 5f32,
+            PieceKind::WKnight => 3f32,
+            PieceKind::WBishop => 3f32,
+            PieceKind::WQueen => 9f32,
+            PieceKind::WKing => 0f32,
+            PieceKind::BPawn => -1f32,
+            PieceKind::BRook => -5f32,
+            PieceKind::BKnight => -3f32,
+            PieceKind::BBishop => -3f32,
+            PieceKind::BQueen => -9f32,
+            PieceKind::BKing => -0f32,
+        }
+    }
 }
 
 impl Move {
@@ -739,6 +756,10 @@ impl Board {
 
     fn all_pieces(&self) -> BitBoard {
         self.all_whites() | self.all_blacks()
+    }
+
+    pub fn piece_list_ref(&self) -> &[Option<PieceKind>] {
+        &self.piece_list
     }
 
     fn piece_at(&self, sq: Square) -> Option<PieceKind> {
@@ -1106,6 +1127,7 @@ impl Position {
             has_threefold: false,
         }
     }
+
     pub fn init() -> Self {
         let board = BoardBuilder::new()
             .w_pawns(BitBoard::from(0xFFu64 << Square::A2 as usize))
@@ -1123,6 +1145,26 @@ impl Position {
             .build();
 
         Self::new(board, Side::White, 0b1111, None, 0, 1)
+    }
+
+    pub fn turn(&self) -> Side {
+        self.turn
+    }
+
+    pub fn board(&self) -> &Board {
+        &self.board
+    }
+
+    pub fn castling(&self) -> u8 {
+        self.castling
+    }
+
+    pub fn halfmove_clock(&self) -> u8 {
+        self.halfmove_clock
+    }
+
+    pub fn fullmove_clock(&self) -> u32 {
+        self.fullmove_clock
     }
 
     pub fn from_fen(fen: &str) -> Result<Self> {

@@ -1,6 +1,8 @@
 mod board;
 mod perft;
 mod zobrist;
+mod search;
+mod game;
 // lookup table is generated via script, skip when formatting
 #[rustfmt::skip]
 mod lookup_tables;
