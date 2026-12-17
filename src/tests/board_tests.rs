@@ -1,10 +1,18 @@
-use crate::board::*;
+use crate::app::board::*;
 use std::sync::OnceLock;
 
 static TEST_POSITIONS: OnceLock<Vec<Position>> = OnceLock::new();
 
 fn test_positions() -> &'static [Position] {
-    TEST_POSITIONS.get_or_init(|| vec![Position::init()])
+    TEST_POSITIONS.get_or_init(|| {
+        vec![
+            Position::init(),
+            Position::from_fen(
+                "r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq - 0 1",
+            )
+            .unwrap(),
+        ]
+    })
 }
 
 #[test]

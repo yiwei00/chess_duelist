@@ -1,7 +1,9 @@
-use crate::lookup_tables::*;
-use crate::zobrist::*;
+use crate::app::lookup_tables::*;
+use crate::app::zobrist::*;
+use anyhow::anyhow;
 use anyhow::{Context, Result, bail};
 use core::fmt;
+use std::sync::OnceLock;
 use std::{collections::HashMap, hash::Hash, mem::transmute, ops};
 
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
@@ -179,6 +181,7 @@ pub struct Position {
     fullmove_clock: u32,
     castling: u8,
     turn: Side,
+    legal_moves: OnceLock<Vec<Move>>,
     unmake_hint_stack: Vec<UnmakeHint>,
     repetition: HashMap<PositionCore, u8>,
     has_threefold: bool,
@@ -1122,6 +1125,7 @@ impl Position {
             fullmove_clock,
             castling,
             turn,
+            legal_moves: OnceLock::new(),
             unmake_hint_stack: vec![],
             repetition,
             has_threefold: false,
@@ -1568,6 +1572,10 @@ impl Position {
             .collect()
     }
 
+    pub fn legal_moves(&self) -> &[Move] {
+        self.legal_moves.get_or_init(|| self.gen_legal_moves())
+    }
+
     pub fn make_move(&mut self, mv: Move) {
         // remember details for unmake
         let mut unmake_hint: UnmakeHint = UnmakeHint {
@@ -1642,6 +1650,7 @@ impl Position {
         self.repetition.entry(core).or_insert(0);
         *self.repetition.get_mut(&core).unwrap() += 1;
         self.has_threefold = *self.repetition.get(&core).unwrap() >= 3;
+        self.legal_moves = OnceLock::new();
     }
 
     pub fn unmake_move(&mut self, mv: Move) {
@@ -1705,6 +1714,7 @@ impl Position {
             self.fullmove_clock -= 1;
         }
         self.turn = self.turn.flip();
+        self.legal_moves = OnceLock::new();
     }
 
     pub fn make_uci_move(&mut self, uci_move: &str) -> Result<()> {
@@ -1714,56 +1724,35 @@ impl Position {
         }
         let from = Square::from_algebraic(&uci_move[..2])?;
         let to = Square::from_algebraic(&uci_move[2..4])?;
-        let promo: Option<&str> = if str_len == 5 {
-            Some(&uci_move[4..5])
-        } else {
-            None
+        let promo = uci_move.chars().nth(4);
+        let promo_classes = match promo {
+            Some('B' | 'b') => Some([MoveKind::PromoBishop, MoveKind::CapturePromoBishop]),
+            Some('N' | 'n') => Some([MoveKind::PromoKnight, MoveKind::CapturePromoKnight]),
+            Some('R' | 'r') => Some([MoveKind::PromoRook, MoveKind::CapturePromoRook]),
+            Some('Q' | 'q') => Some([MoveKind::PromoQueen, MoveKind::CapturePromoQueen]),
+            None => None,
+            Some(c) => bail!("{c} is not a valid promotion"),
         };
 
-        let mut move_candidates: Vec<Move> = self.gen_legal_moves();
-        move_candidates.retain(|mv| {
-            mv.from() == from && mv.to() == to && (promo.is_none() != mv.kind().is_promotion())
-        });
-        if let Some(p) = promo {
-            if !"BbNnRrQq".contains(p) {
-                bail!("{p} is not a valid promotion")
-            }
-            move_candidates.retain(|mv| match p {
-                "B" | "b" => {
-                    matches!(
-                        mv.kind(),
-                        MoveKind::PromoBishop | MoveKind::CapturePromoBishop
-                    )
-                }
-                "N" | "n" => {
-                    matches!(
-                        mv.kind(),
-                        MoveKind::PromoKnight | MoveKind::CapturePromoKnight
-                    )
-                }
-                "R" | "r" => {
-                    matches!(mv.kind(), MoveKind::PromoRook | MoveKind::CapturePromoRook)
-                }
-                "Q" | "q" => {
-                    matches!(
-                        mv.kind(),
-                        MoveKind::PromoQueen | MoveKind::CapturePromoQueen
-                    )
-                }
-                _ => false,
-            });
-        }
-        if move_candidates.len() > 1 {
-            unreachable!()
-        } else if move_candidates.is_empty() {
-            bail!("invalid move")
-        }
-        self.make_move(move_candidates[0]);
+        let mv = self
+            .legal_moves()
+            .iter()
+            .find(|mv| {
+                mv.from() == from
+                    && mv.to() == to
+                    && match promo_classes {
+                        Some(class) => class.contains(&mv.kind()),
+                        None => !mv.kind().is_promotion(),
+                    }
+            })
+            .ok_or_else(|| anyhow!("invalid move"))?;
+
+        self.make_move(*mv);
         Ok(())
     }
 
     pub fn outcome(&self) -> Outcome {
-        let n_legal_moves = self.gen_legal_moves().len();
+        let n_legal_moves = self.legal_moves().len();
         if n_legal_moves == 0 {
             return if self.board.is_in_check(self.turn) {
                 match self.turn {
@@ -1786,5 +1775,5 @@ impl Position {
 }
 
 #[cfg(test)]
-#[path = "tests/board_tests.rs"]
+#[path = "../tests/board_tests.rs"]
 mod board_tests;

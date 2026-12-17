@@ -1,4 +1,4 @@
-use crate::board::*;
+use crate::app::board::*;
 use std::{collections::HashMap, hash::Hash};
 
 pub enum PerftNode {
@@ -35,9 +35,9 @@ pub fn stack_perft(position: &Position, max_depth: u8) -> u64 {
             active.make_move(mv);
             recur_stack.push(PerftNode::Backtrack(mv));
         }
-        for mv in active.gen_legal_moves() {
+        for mv in active.legal_moves() {
             recur_stack.push(PerftNode::Traversal {
-                mv: Some(mv),
+                mv: Some(*mv),
                 depth: depth - 1,
             });
         }
@@ -56,7 +56,7 @@ pub fn top_level_perft(position: &Position, max_depth: u8) -> HashMap<String, u6
     if max_depth == 0 {
         return top_perft_table;
     }
-    for mv in active.gen_legal_moves() {
+    for mv in active.legal_moves().to_vec() {
         active.make_move(mv);
         let res = perft_r(&mut active, max_depth - 1);
         top_perft_table.insert(mv.to_uci(), res);
@@ -70,8 +70,7 @@ fn perft_r(position: &mut Position, depth: u8) -> u64 {
         return 1;
     }
     let mut count = 0;
-    let legal_moves = position.gen_legal_moves();
-    for mv in legal_moves {
+    for mv in position.legal_moves().to_vec() {
         position.make_move(mv);
         count += perft_r(position, depth - 1);
         position.unmake_move(mv);
@@ -80,5 +79,5 @@ fn perft_r(position: &mut Position, depth: u8) -> u64 {
 }
 
 #[cfg(test)]
-#[path = "tests/perft_tests.rs"]
+#[path = "../tests/perft_tests.rs"]
 mod perft_tests;

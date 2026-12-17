@@ -1,17 +1,11 @@
-mod board;
-mod perft;
-mod zobrist;
-mod search;
-mod game;
-// lookup table is generated via script, skip when formatting
-#[rustfmt::skip]
-mod lookup_tables;
+#[path = "../app/mod.rs"]
+mod app;
 
 use anyhow::{Context, Result};
-use board::*;
+use crate::app::board::*;
 use clap::Parser;
-use perft::top_level_perft;
-use zobrist::init_zobrist;
+use crate::app::perft::top_level_perft;
+use crate::app::zobrist::init_zobrist;
 
 /// runs perft
 #[derive(Parser, Debug)]

@@ -11,3 +11,11 @@ rand = "0.10.5"
 [profile.profile]
 inherits = "release"
 debug = true
+
+[[bin]]
+name = "perft"
+path = "src/bin/perft.rs"
+
+[[bin]]
+name = "engine"
+path = "src/bin/engine.rs"

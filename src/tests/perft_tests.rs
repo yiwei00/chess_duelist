@@ -1,5 +1,5 @@
-use crate::board::Position;
-use crate::perft::*;
+use crate::app::board::Position;
+use crate::app::perft::*;
 
 #[test]
 fn test_new_pos_d5() {
