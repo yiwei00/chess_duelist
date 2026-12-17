@@ -1,29 +1,60 @@
 # Chess Duelist
+My chess engine.
 
-Creating for a friendly chess engine battle
+"I'm gonna be the very best!" - this engine if it could talk.
 
-## Rules of Engagement
+## How to run?
 
-### Server Rules
-- Server opens on port 5557 via TCP.
-- First client to connect is white, second is black.
-- Server broadscasts color on connection: "COLOR:WHITE" || "COLOR:BLACK".
-- Client sends moves via MOVE:a2a3 et cetera. To castle, CASTLE:OO (Short) or CASTLE:OOO (Long).
-    - Server must validate the castle with rules of chess. Rook/King has not moved. Does not end in check, does not go through check. Open row et cetera.
+```sh
+cargo build --release
+cargo test
+```
 
-- Promotions occur with MOVE:a7a8_QUEEN
-- Server validates all moves and rejects invalid moves with response "REJECTED_MOVE"
-- Server announces check mate with "CHECKMATE"
+The workspace has two binaries:
 
-- Server allows 30 seconds per move per player. Players that take longer than this lose with "TIME_OUT" and the game ends.
+| Binary | Status | What it does |
+| --- | --- | --- |
+| `perft` | Working | Runs perft from any position and prints the node count |
+| `engine` | In progress | Planned to be a UCI-compatible engine, playable with a UCI GUI |
 
-- Server displays the chess board on a well built GUI with time status.
-- Server logs the moves into a file named "Game.txt"
+### Generating lookup tables
 
-### Game Rules
-- Engines can not compute on opponent turn.
-- Engines run on same server above.
-- Engines can not connect to internet services for engine analysis.
-- No LLM usage for engines.
-- All resources outside of standard library references (C/C++/Haskell) must be approved
-- Engines can not consume more than 6 GiB of memory.
+Move tables are precomputed by a Python 3 script (standard lib only, no requirements!).
+The generated `lookup_tables.rs` is checked in, so you shouldn't need to run it manually. But if you do:
+
+```sh
+cd <project root>
+python scripts/gen_lookup_tables.py -m rust -f src/app/lookup_tables.rs
+```
+
+Use `-m json` to dump the tables as JSON for inspection, or leave out `-f` to print to stdout.
+
+## Technical Tidbits
+- Bitboards to represent pieces
+- Precomputed attack tables, see script!
+- Move generation verified against all Chess Programming Wiki perft positions to depth 5
+
+### perft
+
+```sh
+# Starting position, depth 5
+cargo run --release --bin perft -- --depth 5
+
+# Any position from FEN
+cargo run --release --bin perft -- --fen "r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq - 0 1" --depth 4
+
+# Play moves first (UCI notation), then count from the resulting position
+cargo run --release --bin perft -- --moves e2e4 e7e5 g1f3 --depth 4
+```
+
+| Option | Description |
+| --- | --- |
+| `-d, --depth <DEPTH>` | Depth to search (required) |
+| `-f, --fen <FEN>` | Starting position in FEN (default: the standard starting position) |
+| `-m, --moves <MOVES>...` | Moves in UCI notation (e.g. `e2e4`) to play before counting |
+| `-h, --help` | Print help |
+
+## LLM Statement
+Engine is written by hand. Artisanal and organic!*
+
+*Claude assisted in script writing, docs, bug finding, and doc + syntax search
