@@ -24,7 +24,7 @@ The generated `lookup_tables.rs` is checked in, so you shouldn't need to run it 
 
 ```sh
 cd <project root>
-python scripts/gen_lookup_tables.py -m rust -f src/app/lookup_tables.rs
+python scripts/gen_lookup_tables.py -m rust -f src/lookup_tables.rs
 ```
 
 Use `-m json` to dump the tables as JSON for inspection, or leave out `-f` to print to stdout.
