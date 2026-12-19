@@ -1,0 +1,2 @@
+[alias]
+deep-perft = "test --profile release --test deep_perft"

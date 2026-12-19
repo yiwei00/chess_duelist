@@ -1,5 +1,6 @@
-use crate::app::board::Position;
-use crate::app::perft::*;
+use chess_duelist as cd;
+use cd::board::Position;
+use cd::perft::*;
 
 #[test]
 fn test_new_pos_d5() {

@@ -1,4 +1,4 @@
-use crate::app::board::*;
+use crate::board::*;
 use rand::{Rng, SeedableRng};
 use std::time;
 use rand::rngs::StdRng;

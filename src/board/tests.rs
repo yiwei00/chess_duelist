@@ -1,4 +1,4 @@
-use crate::app::board::*;
+use crate::board::*;
 use std::sync::OnceLock;
 
 static TEST_POSITIONS: OnceLock<Vec<Position>> = OnceLock::new();

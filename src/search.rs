@@ -1,4 +1,4 @@
-use crate::app::board::*;
+use crate::board::*;
 use std::cmp::Ordering;
 
 pub fn order_moves(unordered_moves: Vec<Move>) -> Vec<Move> {

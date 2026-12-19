@@ -1,5 +1,5 @@
-use crate::app::lookup_tables::*;
-use crate::app::zobrist::*;
+use crate::lookup_tables::*;
+use crate::zobrist::*;
 use anyhow::anyhow;
 use anyhow::{Context, Result, bail};
 use core::fmt;
@@ -1775,5 +1775,4 @@ impl Position {
 }
 
 #[cfg(test)]
-#[path = "../tests/board_tests.rs"]
-mod board_tests;
+mod tests;

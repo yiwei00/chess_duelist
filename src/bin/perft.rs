@@ -1,11 +1,9 @@
-#[path = "../app/mod.rs"]
-mod app;
-
+use chess_duelist as cd;
 use anyhow::{Context, Result};
-use crate::app::board::*;
+use cd::board::*;
 use clap::Parser;
-use crate::app::perft::top_level_perft;
-use crate::app::zobrist::init_zobrist;
+use cd::perft::top_level_perft;
+use cd::zobrist::init_zobrist;
 
 /// runs perft
 #[derive(Parser, Debug)]
