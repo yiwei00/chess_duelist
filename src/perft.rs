@@ -2,11 +2,11 @@ use crate::board::*;
 use std::{collections::HashMap, hash::Hash};
 
 pub enum PerftNode {
-    Traversal { mv: Option<Move>, depth: u8 },
+    Traversal { mv: Option<Move>, depth: u16 },
     Backtrack(Move),
 }
 
-pub fn stack_perft(position: &Position, max_depth: u8) -> u64 {
+pub fn stack_perft(position: &Position, max_depth: u16) -> u64 {
     let mut active = position.clone();
     let mut recur_stack: Vec<PerftNode> = vec![PerftNode::Traversal {
         mv: None,
@@ -45,12 +45,12 @@ pub fn stack_perft(position: &Position, max_depth: u8) -> u64 {
     move_count
 }
 
-pub fn perft(position: &Position, max_depth: u8) -> u64 {
+pub fn perft(position: &Position, max_depth: u16) -> u64 {
     let mut active = position.clone();
     perft_r(&mut active, max_depth)
 }
 
-pub fn top_level_perft(position: &Position, max_depth: u8) -> HashMap<String, u64> {
+pub fn top_level_perft(position: &Position, max_depth: u16) -> HashMap<String, u64> {
     let mut active = position.clone();
     let mut top_perft_table: HashMap<String, u64> = HashMap::new();
     if max_depth == 0 {
@@ -65,7 +65,7 @@ pub fn top_level_perft(position: &Position, max_depth: u8) -> HashMap<String, u6
     top_perft_table
 }
 
-fn perft_r(position: &mut Position, depth: u8) -> u64 {
+fn perft_r(position: &mut Position, depth: u16) -> u64 {
     if depth == 0 {
         return 1;
     }

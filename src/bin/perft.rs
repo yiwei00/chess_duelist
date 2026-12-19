@@ -15,7 +15,7 @@ struct Args {
 
     /// depth to run perft
     #[arg(short, long)]
-    depth: u8,
+    depth: u16,
 
     /// sequence of starting moves
     #[arg(short, long, value_delimiter = ' ', num_args = 1..)]
@@ -24,7 +24,7 @@ struct Args {
 
 fn main() -> Result<()> {
     let args = Args::parse();
-    init_zobrist(0xFADEDBADD1E);
+    init_zobrist(0xFADEDBADD1E).unwrap_or_else(|e| eprintln!("{}", e));
 
     let mut position = if let Some(fen) = args.fen {
         Position::from_fen(&fen).context("Invalid fen")?

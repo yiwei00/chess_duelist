@@ -2,6 +2,7 @@ use rand::prelude::*;
 use rand::rngs::Xoshiro256PlusPlus;
 use std::sync::OnceLock;
 use std::time;
+use anyhow::{Result, anyhow};
 
 static TURN_OFFSET: usize = 64 * 12;
 static WKCASTLE_OFFSET: usize = TURN_OFFSET + 1;
@@ -16,32 +17,37 @@ struct ZobristKey {
     _make_private: (),
 }
 
-static ZKEY_INSTANCE: OnceLock<ZobristKey> = OnceLock::new();
-
-fn zobrist() -> &'static ZobristKey {
-    if ZKEY_INSTANCE.get().is_none() {
-        init_zobrist(
-            time::SystemTime::now()
-                .duration_since(time::UNIX_EPOCH)
-                .unwrap()
-                .as_secs(),
-        );
-    }
-    ZKEY_INSTANCE.get().unwrap()
-}
-
-pub fn init_zobrist(seed: u64) {
-    let mut rng = Xoshiro256PlusPlus::seed_from_u64(seed);
-    let mut data = Box::new([0u64; ZOBRISTKEY_SIZE]);
-    for n in data.iter_mut() {
-        *n = rng.next_u64();
-    }
-    ZKEY_INSTANCE
-        .set(ZobristKey {
+impl ZobristKey {
+    pub fn from_u64_seed(seed: u64) -> Self {
+        let mut rng = Xoshiro256PlusPlus::seed_from_u64(seed);
+        let mut data = Box::new([0u64; ZOBRISTKEY_SIZE]);
+        for n in data.iter_mut() {
+            *n = rng.next_u64();
+        }
+        ZobristKey {
             data,
             _make_private: (),
-        })
-        .unwrap_or_else(|_| unreachable!());
+        }
+    }
+}
+
+static ZKEY_INSTANCE: OnceLock<ZobristKey> = OnceLock::new();
+
+fn time_seed() -> u64 {
+    time::SystemTime::now()
+        .duration_since(time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs()
+}
+
+fn zobrist() -> &'static ZobristKey {
+    ZKEY_INSTANCE.get_or_init( || ZobristKey::from_u64_seed(time_seed()))
+}
+
+pub fn init_zobrist(seed: u64) -> Result<()>{
+    ZKEY_INSTANCE.set(ZobristKey::from_u64_seed(seed)).map_err(
+        |_| anyhow!("zborist key already initialized")
+    )
 }
 
 pub fn zobrist_piece_square(piece: usize, sq: usize) -> u64 {

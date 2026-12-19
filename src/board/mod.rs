@@ -117,7 +117,7 @@ pub enum Outcome {
     CheckmateBlack,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Move {
     from: Square,
     to: Square,
