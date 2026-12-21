@@ -1,8 +1,8 @@
 use crate::board::*;
-use rand::{Rng, SeedableRng};
-use std::time;
 use rand::rngs::StdRng;
 use rand::seq::IndexedRandom;
+use rand::{Rng, SeedableRng};
+use std::time;
 
 pub enum Action {
     Move(Move),
@@ -16,10 +16,10 @@ pub trait Player {
 }
 
 struct RandomBot<R: Rng> {
-    rng: R
+    rng: R,
 }
 
-impl<R: Rng> Player for RandomBot<R>  {
+impl<R: Rng> Player for RandomBot<R> {
     fn play(&mut self, position: &Position) -> Action {
         let legal_moves = position.legal_moves().to_vec();
         let random_move = legal_moves.choose(&mut self.rng);
@@ -48,12 +48,12 @@ impl RandomBot<StdRng> {
 
 impl<R: Rng> RandomBot<R> {
     fn with_rng(rng: R) -> Self {
-        Self {rng}
+        Self { rng }
     }
 }
 
-struct CLIPlayer{
-    name: String
+struct CLIPlayer {
+    name: String,
 }
 
 impl Player for CLIPlayer {

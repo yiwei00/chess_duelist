@@ -1,8 +1,8 @@
+use anyhow::{Result, anyhow};
 use rand::prelude::*;
 use rand::rngs::Xoshiro256PlusPlus;
 use std::sync::OnceLock;
 use std::time;
-use anyhow::{Result, anyhow};
 
 static TURN_OFFSET: usize = 64 * 12;
 static WKCASTLE_OFFSET: usize = TURN_OFFSET + 1;
@@ -41,13 +41,13 @@ fn time_seed() -> u64 {
 }
 
 fn zobrist() -> &'static ZobristKey {
-    ZKEY_INSTANCE.get_or_init( || ZobristKey::from_u64_seed(time_seed()))
+    ZKEY_INSTANCE.get_or_init(|| ZobristKey::from_u64_seed(time_seed()))
 }
 
-pub fn init_zobrist(seed: u64) -> Result<()>{
-    ZKEY_INSTANCE.set(ZobristKey::from_u64_seed(seed)).map_err(
-        |_| anyhow!("zborist key already initialized")
-    )
+pub fn init_zobrist(seed: u64) -> Result<()> {
+    ZKEY_INSTANCE
+        .set(ZobristKey::from_u64_seed(seed))
+        .map_err(|_| anyhow!("zborist key already initialized"))
 }
 
 pub fn zobrist_piece_square(piece: usize, sq: usize) -> u64 {

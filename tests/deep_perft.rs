@@ -1,6 +1,6 @@
-use chess_duelist as cd;
 use cd::board::Position;
 use cd::perft::perft;
+use chess_duelist as cd;
 
 fn max_depth() -> usize {
     std::env::var("PERFT_MAX_DEPTH")

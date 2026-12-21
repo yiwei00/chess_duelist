@@ -1,9 +1,9 @@
-use chess_duelist as cd;
 use anyhow::{Context, Result};
 use cd::board::*;
-use clap::Parser;
 use cd::perft::top_level_perft;
 use cd::zobrist::init_zobrist;
+use chess_duelist as cd;
+use clap::Parser;
 
 /// runs perft
 #[derive(Parser, Debug)]
