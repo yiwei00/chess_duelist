@@ -1,7 +1,5 @@
 use std::assert_matches;
 
-use anyhow::Error;
-
 use crate::uci::*;
 
 macro_rules! basic_uci_cmd_test {

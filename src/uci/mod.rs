@@ -1,4 +1,4 @@
-use crate::board::{Move, Position, STARTPOS_FEN};
+use crate::board::STARTPOS_FEN;
 use anyhow::{Result, bail};
 
 #[derive(Debug, PartialEq)]

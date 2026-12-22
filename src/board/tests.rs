@@ -16,6 +16,51 @@ fn test_positions() -> &'static [Position] {
 }
 
 #[test]
+fn test_fen_parsing() {
+    let minimal = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq -";
+    let with_halfmove = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0";
+    let with_fullmove = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
+
+    assert!(Position::from_fen(minimal).is_ok());
+    assert!(Position::from_fen(with_halfmove).is_ok());
+    assert!(Position::from_fen(with_fullmove).is_ok());
+}
+
+#[test]
+fn test_bad_fen() {
+    let empty = "";
+    let no_turn = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR";
+    let no_castle = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w";
+    let no_ep = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq";
+    let bad_str = "abcdefg";
+
+    assert!(Position::from_fen(empty).is_err());
+    assert!(Position::from_fen(no_turn).is_err());
+    assert!(Position::from_fen(no_castle).is_err());
+    assert!(Position::from_fen(no_ep).is_err());
+
+    let bad_board = format!("{} {}", empty, bad_str);
+    let bad_turn = format!("{} {}", no_turn, bad_str);
+    let bad_castle = format!("{} {}", no_castle, bad_str);
+    let bad_ep = format!("{} {}", no_ep, bad_str);
+    let bad_halfmove = format!(
+        "{} {}",
+        "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq -", bad_str
+    );
+    let bad_fullmove = format!(
+        "{} {}",
+        "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0", bad_str
+    );
+
+    assert!(Position::from_fen(&bad_board).is_err());
+    assert!(Position::from_fen(&bad_turn).is_err());
+    assert!(Position::from_fen(&bad_castle).is_err());
+    assert!(Position::from_fen(&bad_ep).is_err());
+    assert!(Position::from_fen(&bad_halfmove).is_err());
+    assert!(Position::from_fen(&bad_fullmove).is_err());
+}
+
+#[test]
 fn test_fen_invertiblity() {
     for position in test_positions() {
         let fen = position.as_fen();

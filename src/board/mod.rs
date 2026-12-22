@@ -1174,8 +1174,8 @@ impl Position {
 
     pub fn from_fen(fen: &str) -> Result<Self> {
         let fen_parts: Vec<&str> = fen.split_whitespace().collect();
-        if fen_parts.len() != 6 {
-            bail!("fen string contains {} fields, expected 6", fen_parts.len());
+        if fen_parts.len() < 4 {
+            bail!("fen string contains {} fields, at least 4", fen_parts.len());
         }
         let piece_data = fen_parts[0].split('/');
         if piece_data.count() != 8 {
@@ -1241,7 +1241,7 @@ impl Position {
         }
 
         // ep
-        let mut enpassant = match fen_parts[3] {
+        let enpassant = match fen_parts[3] {
             "-" => None,
             _ => {
                 let ep_sq =
@@ -1251,8 +1251,14 @@ impl Position {
         };
 
         // clocks
-        let halfmove_clock = fen_parts[4].parse().unwrap();
-        let fullmove_clock = fen_parts[5].parse().unwrap();
+        let halfmove_clock: u8 = match fen_parts.get(4) {
+            Some(&s) => str::parse(s).map_err(|e| anyhow!("cannot parse {s} as halfmove: {e}"))?,
+            None => 0,
+        };
+        let fullmove_clock: u32 = match fen_parts.get(5) {
+            Some(&s) => str::parse(s).map_err(|e| anyhow!("cannot parse {s} as fullmove: {e}"))?,
+            None => 0,
+        };
 
         Ok(Self::new(
             board,
