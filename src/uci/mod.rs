@@ -1,4 +1,4 @@
-use crate::board::{Move, Position};
+use crate::board::{Move, Position, STARTPOS_FEN};
 use anyhow::{Result, bail};
 
 #[derive(Debug, PartialEq)]
@@ -9,8 +9,8 @@ pub struct UciOption {
 
 #[derive(Debug, PartialEq)]
 pub struct UciPosition {
-    initial: Position,
-    moves: Vec<Move>,
+    initial: String,
+    moves: Vec<String>,
 }
 
 #[derive(Debug, PartialEq)]
@@ -83,6 +83,30 @@ impl UciOption {
     }
 }
 
+impl UciPosition {
+    pub fn from_tokens(tokens: &[&str]) -> Result<Self> {
+        match tokens {
+            [] => {
+                bail!("position missing arguments");
+            }
+            ["startpos", moves @ ..] => Ok(UciPosition {
+                initial: STARTPOS_FEN.to_string(),
+                moves: moves.iter().map(|s| s.to_string()).collect(),
+            }),
+            ["fen", rem @ ..] => {
+                let (fen, moves) = rem.split_at(6);
+                Ok(UciPosition {
+                    initial: fen.join(" "),
+                    moves: moves.iter().map(|s| s.to_string()).collect(),
+                })
+            }
+            [other, ..] => {
+                bail!("unknown command {other}")
+            }
+        }
+    }
+}
+
 impl UciCommand {
     pub fn parse(s: &str) -> Result<Option<Self>> {
         // tokenize
@@ -106,7 +130,8 @@ impl UciCommand {
                     return Ok(Some(UciCommand::SetOption(uci_option)));
                 }
                 ["position", sub @ ..] => {
-                    unimplemented!()
+                    let uci_position = UciPosition::from_tokens(sub)?;
+                    return Ok(Some(UciCommand::Position(uci_position)));
                 }
                 ["go", sub @ ..] => {
                     unimplemented!()

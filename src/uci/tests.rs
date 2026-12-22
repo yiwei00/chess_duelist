@@ -84,3 +84,63 @@ fn test_bad_uci_setoption() {
     assert!(UciCommand::parse(&duplicate_value).is_err());
     assert!(UciCommand::parse(&bad_args).is_err());
 }
+
+#[test]
+fn test_uci_position() {
+    let startpos = "startpos";
+    let fen_str = "a b c d e f";
+    let fen = "fen a b c d e f";
+    let moves = ["foo", "bar", "boom"];
+
+    let startpos_cmd = format!("position {}", startpos);
+    let fen_cmd = format!("position {}", fen);
+    let startpos_moves_cmd = format!("position {} {}", startpos, moves.join(" "));
+    let fen_moves_cmd = format!("position {} {}", fen, moves.join(" "));
+
+    let startpos_parsed = UciCommand::parse(&startpos_cmd).unwrap().unwrap();
+    let fen_parsed = UciCommand::parse(&fen_cmd).unwrap().unwrap();
+    let startpos_moves_parsed = UciCommand::parse(&startpos_moves_cmd).unwrap().unwrap();
+    let fen_moves_parsed = UciCommand::parse(&fen_moves_cmd).unwrap().unwrap();
+
+    let unwrap_position = |cmd: UciCommand| {
+        if let UciCommand::Position(pos) = cmd {
+            pos
+        } else {
+            panic!("position command did not parse as position");
+        }
+    };
+    assert_eq!(unwrap_position(startpos_parsed).initial, STARTPOS_FEN);
+    assert_eq!(unwrap_position(fen_parsed).initial, fen_str);
+
+    let startpos_moves_pos = unwrap_position(startpos_moves_parsed);
+    let fen_moves_pos = unwrap_position(fen_moves_parsed);
+
+    assert_eq!(startpos_moves_pos.initial, STARTPOS_FEN);
+    assert_eq!(startpos_moves_pos.moves.len(), moves.len());
+    assert!(
+        startpos_moves_pos
+            .moves
+            .iter()
+            .zip(moves.iter())
+            .all(|(a, b)| a == b)
+    );
+
+    assert_eq!(fen_moves_pos.initial, fen_str);
+    assert_eq!(fen_moves_pos.moves.len(), moves.len());
+    assert!(
+        fen_moves_pos
+            .moves
+            .iter()
+            .zip(moves.iter())
+            .all(|(a, b)| a == b)
+    );
+}
+
+#[test]
+fn test_bad_uci_position() {
+    let empty_args = String::from("position ");
+    let bad_args = String::from("position fenposition a b c d e f");
+
+    assert!(UciCommand::parse(&empty_args).is_err());
+    assert!(UciCommand::parse(&bad_args).is_err());
+}

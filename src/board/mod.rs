@@ -48,8 +48,9 @@ pub const FILE_G: u8 = 6;
 pub const FILE_H: u8 = 7;
 pub const FILE_NAMES: [&str; 8] = ["a", "b", "c", "d", "e", "f", "g", "h"];
 
+pub const STARTPOS_FEN: &str = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
+
 type PieceList = [Option<PieceKind>; 64];
-type MaterialCount = [u8; 12];
 
 #[repr(u8)]
 #[rustfmt::skip]
