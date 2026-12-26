@@ -1,5 +1,5 @@
-use crate::board::STARTPOS_FEN;
-use anyhow::{Result, bail};
+use crate::{board::STARTPOS_FEN, search};
+use anyhow::{Result, anyhow, bail};
 
 #[derive(Debug, PartialEq)]
 pub struct UciOption {
@@ -13,9 +13,20 @@ pub struct UciPosition {
     moves: Vec<String>,
 }
 
-#[derive(Debug, PartialEq)]
+#[derive(Debug, PartialEq, Default)]
 pub struct UciGo {
-    subcommand: String,
+    pub searchmoves: Vec<String>,
+    pub has_ponder: bool,
+    pub wtime: Option<u32>,
+    pub btime: Option<u32>,
+    pub winc: Option<u32>,
+    pub binc: Option<u32>,
+    pub movestogo: Option<u32>,
+    pub depth: Option<u32>,
+    pub nodes: Option<u32>,
+    pub mate: Option<u32>,
+    pub movetime: Option<u32>,
+    pub is_inf: bool,
 }
 
 #[derive(Debug, PartialEq)]
@@ -26,7 +37,7 @@ pub enum UciCommand {
     IsReady,
     SetOption(UciOption),
     Position(UciPosition),
-    Go(UciGo),
+    Go(Box<UciGo>),
     Stop,
     PonderHit,
 }
@@ -107,6 +118,108 @@ impl UciPosition {
     }
 }
 
+enum UciGoParserState {
+    Base,
+    SearchMoves,
+    WTime,
+    BTime,
+    WInc,
+    BInc,
+    MovesToGo,
+    Depth,
+    Nodes,
+    Mate,
+    MoveTime,
+}
+
+impl UciGo {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn from_tokens(tokens: &[&str]) -> Result<Self> {
+        use UciGoParserState::*;
+        let mut go = Self::new();
+        let mut state = Base;
+        let mut searchmoves_is_empty = true;
+        let mut i = 0;
+        while let Some(&tok) = tokens.get(i) {
+            match state {
+                Base => {
+                    state = match tok {
+                        "searchmoves" => SearchMoves,
+                        "ponder" => {
+                            go.has_ponder = true;
+                            Base
+                        }
+                        "wtime" => WTime,
+                        "btime" => BTime,
+                        "winc" => WInc,
+                        "binc" => BInc,
+                        "movestogo" => MovesToGo,
+                        "depth" => Depth,
+                        "nodes" => Nodes,
+                        "mate" => Mate,
+                        "movetime" => MoveTime,
+                        "infinite" => {
+                            go.is_inf = true;
+                            Base
+                        }
+                        _ => bail!("go has unkown subcommand '{tok}'"),
+                    }
+                }
+                SearchMoves => {
+                    searchmoves_is_empty = false;
+                    go.searchmoves.push(tok.to_owned());
+                }
+                WTime | BTime | WInc | BInc | MovesToGo | Depth | Nodes | Mate | MoveTime => {
+                    let val: u32 = tok
+                        .parse()
+                        .map_err(|e| anyhow!("cannot parse {tok} as u32: {e}"))?;
+                    match state {
+                        WTime => {
+                            go.wtime = Some(val);
+                        }
+                        BTime => {
+                            go.btime = Some(val);
+                        }
+                        WInc => {
+                            go.winc = Some(val);
+                        }
+                        BInc => {
+                            go.binc = Some(val);
+                        }
+                        MovesToGo => {
+                            go.movestogo = Some(val);
+                        }
+                        Depth => {
+                            go.depth = Some(val);
+                        }
+                        Nodes => {
+                            go.nodes = Some(val);
+                        }
+                        Mate => {
+                            go.mate = Some(val);
+                        }
+                        MoveTime => {
+                            go.movetime = Some(val);
+                        }
+                        _ => unreachable!(),
+                    }
+                    state = Base;
+                }
+            }
+            i += 1;
+        }
+        if (matches!(state, SearchMoves) && searchmoves_is_empty)
+            || !matches!(state, Base | SearchMoves)
+        {
+            bail!("go command has incomplete argument")
+        }
+        Ok(go)
+    }
+}
+
 impl UciCommand {
     pub fn parse(s: &str) -> Result<Option<Self>> {
         // tokenize
@@ -134,7 +247,7 @@ impl UciCommand {
                     return Ok(Some(UciCommand::Position(uci_position)));
                 }
                 ["go", sub @ ..] => {
-                    unimplemented!()
+                    return Ok(Some(UciCommand::Go(Box::new(UciGo::from_tokens(sub)?))));
                 }
                 ["stop", ..] => return Ok(Some(UciCommand::Stop)),
                 ["ponderhit", ..] => return Ok(Some(UciCommand::PonderHit)),

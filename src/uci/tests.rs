@@ -142,3 +142,143 @@ fn test_bad_uci_position() {
     assert!(UciCommand::parse(&empty_args).is_err());
     assert!(UciCommand::parse(&bad_args).is_err());
 }
+
+#[test]
+fn test_uci_go_u32_parsing() {
+    let u32_subcmds = [
+        "wtime",
+        "btime",
+        "winc",
+        "binc",
+        "movestogo",
+        "depth",
+        "nodes",
+        "mate",
+        "movetime",
+    ];
+    for subcmd in u32_subcmds {
+        let nums = [0u32, 123u32, 1000u32, u32::MAX];
+        for n in nums {
+            let cmd = format!("go {} {}", subcmd, n);
+            let parsed = UciCommand::parse(&cmd).unwrap().unwrap();
+            let UciCommand::Go(go) = parsed else {
+                panic!("go command parsed as wrong command type")
+            };
+            match subcmd {
+                "wtime" => assert_eq!(go.wtime.unwrap(), n),
+                "btime" => assert_eq!(go.btime.unwrap(), n),
+                "winc" => assert_eq!(go.winc.unwrap(), n),
+                "binc" => assert_eq!(go.binc.unwrap(), n),
+                "movestogo" => assert_eq!(go.movestogo.unwrap(), n),
+                "depth" => assert_eq!(go.depth.unwrap(), n),
+                "nodes" => assert_eq!(go.nodes.unwrap(), n),
+                "mate" => assert_eq!(go.mate.unwrap(), n),
+                "movetime" => assert_eq!(go.movetime.unwrap(), n),
+                _ => unreachable!("unreachable subcmd"),
+            }
+        }
+
+        let bad_nums = [(-1i64).to_string(), (u64::MAX).to_string()];
+
+        for n in bad_nums {
+            let cmd = format!("go {} {}", subcmd, n);
+            let parsed = UciCommand::parse(&cmd);
+            assert!(parsed.is_err())
+        }
+
+        let incomplete = format!("go {}", subcmd);
+        let parsed = UciCommand::parse(&incomplete);
+        assert!(parsed.is_err())
+    }
+}
+
+#[test]
+fn test_uci_go_bool_parsing() {
+    let bool_subcmds = ["infinite", "ponder"];
+    for subcmd in bool_subcmds {
+        let false_cmd = "go";
+        let true_cmd = format!("go {}", subcmd);
+
+        let false_parsed = UciCommand::parse(false_cmd).unwrap().unwrap();
+        let true_parsed = UciCommand::parse(&true_cmd).unwrap().unwrap();
+
+        let UciCommand::Go(false_go) = false_parsed else {
+            panic!("go command parsed as wrong command type")
+        };
+        let UciCommand::Go(true_go) = true_parsed else {
+            panic!("go command parsed as wrong command type")
+        };
+
+        match subcmd {
+            "infinite" => {
+                assert!(!false_go.is_inf);
+                assert!(true_go.is_inf);
+            }
+            "ponder" => {
+                assert!(!false_go.has_ponder);
+                assert!(true_go.has_ponder);
+            }
+            _ => unreachable!("unreachable subcmd"),
+        }
+    }
+}
+
+#[test]
+fn test_uci_go_searchmoves() {
+    let moves = [
+        "coogler",
+        "cameron",
+        "kubrick",
+        "spielberg",
+        "nolan",
+        "scott",
+    ];
+    let cmd = format!("go searchmoves {}", moves.join(" "));
+    let parsed = UciCommand::parse(&cmd).unwrap().unwrap();
+    let UciCommand::Go(go) = parsed else {
+        panic!("go command parsed as wrong command type")
+    };
+    let n_matches = moves
+        .iter()
+        .zip(go.searchmoves)
+        .filter(|(l, r)| **l == r)
+        .count();
+    assert_eq!(n_matches, moves.len());
+
+    let inc_parsed = UciCommand::parse("go searchmoves");
+    assert!(inc_parsed.is_err())
+}
+
+#[test]
+fn test_uci_go_multi() {
+    let wtime: u32 = 3200;
+    let btime: u32 = 3201;
+    let searchmoves = [
+        "coogler",
+        "cameron",
+        "kubrick",
+        "spielberg",
+        "nolan",
+        "scott",
+    ];
+    let cmd = format!(
+        "go ponder wtime {wtime} btime {btime} searchmoves {}",
+        searchmoves.join(" ")
+    );
+    let parsed = UciCommand::parse(&cmd).unwrap().unwrap();
+    let UciCommand::Go(go) = parsed else {
+        panic!("go command parsed as wrong command type")
+    };
+    let n_matches = searchmoves
+        .iter()
+        .zip(go.searchmoves)
+        .filter(|(l, r)| **l == r)
+        .count();
+    assert_eq!(n_matches, searchmoves.len());
+
+    assert!(go.has_ponder);
+    assert!(!go.is_inf);
+
+    assert_eq!(go.wtime.unwrap(), wtime);
+    assert_eq!(go.btime.unwrap(), btime);
+}
