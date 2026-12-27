@@ -5,6 +5,7 @@ type Heuristic = fn(&Position) -> f32;
 
 pub type DefaultSearch = BasicSearch;
 
+const DEFAULT_DEPTH: u32 = 5;
 const DEFAULT_HEURISTIC: Heuristic = material_heuristic;
 
 pub struct SearchInputBuilder {
@@ -40,7 +41,7 @@ impl SearchInputBuilder {
     pub fn build(self) -> SearchInput {
         SearchInput {
             position: self.position,
-            max_depth: self.max_depth.unwrap_or(u32::MAX),
+            max_depth: self.max_depth.unwrap_or(DEFAULT_DEPTH),
             heuristic: self.heuristic.unwrap_or(DEFAULT_HEURISTIC),
         }
     }
