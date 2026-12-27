@@ -1,15 +1,17 @@
-use std::{collections::HashMap, io::{self, Write}};
-use chess_duelist as cd;
+use anyhow::{Context, Result, anyhow};
 use cd::{
     board::Position,
     search::{BasicSearch, ChessSearch, SearchInputBuilder},
     uci::UciCommand,
 };
-use anyhow::{Context, Result, anyhow};
+use chess_duelist as cd;
+use std::{
+    collections::HashMap,
+    io::{self, Write},
+};
 
 const PROG_NAME: &str = env!("CARGO_PKG_NAME");
 const AUTHORS: &str = env!("CARGO_PKG_AUTHORS");
-
 
 #[derive()]
 pub struct Engine {
@@ -89,7 +91,7 @@ impl Engine {
 fn run() -> Result<()> {
     let mut engine = Engine::new(
         PROG_NAME.to_owned(),
-        AUTHORS.split(":").map(|s| s.to_string()).collect()
+        AUTHORS.split(":").map(|s| s.to_string()).collect(),
     );
     loop {
         let mut input = String::new();
@@ -106,7 +108,7 @@ fn run() -> Result<()> {
             Ok(Some(cmd)) => cmd,
             Ok(None) => {
                 continue;
-            },
+            }
             Err(e) => {
                 eprintln!("cannot parse command: {e}");
                 io::stderr().flush()?;
@@ -129,7 +131,6 @@ fn run() -> Result<()> {
     }
     Ok(())
 }
-
 
 fn main() -> Result<()> {
     if let Err(e) = run() {

@@ -92,8 +92,8 @@ fn test_uci_position() {
 
     let startpos_cmd = format!("position {}", startpos);
     let fen_cmd = format!("position {}", fen);
-    let startpos_moves_cmd = format!("position {} {}", startpos, moves.join(" "));
-    let fen_moves_cmd = format!("position {} {}", fen, moves.join(" "));
+    let startpos_moves_cmd = format!("position {} moves {}", startpos, moves.join(" "));
+    let fen_moves_cmd = format!("position {} moves {}", fen, moves.join(" "));
 
     let startpos_parsed = UciCommand::parse(&startpos_cmd).unwrap().unwrap();
     let fen_parsed = UciCommand::parse(&fen_cmd).unwrap().unwrap();
@@ -137,9 +137,11 @@ fn test_uci_position() {
 #[test]
 fn test_bad_uci_position() {
     let empty_args = String::from("position ");
+    let no_moves_keyword = String::from("position startpos e2e4");
     let bad_args = String::from("position fenposition a b c d e f");
 
     assert!(UciCommand::parse(&empty_args).is_err());
+    assert!(UciCommand::parse(&no_moves_keyword).is_err());
     assert!(UciCommand::parse(&bad_args).is_err());
 }
 

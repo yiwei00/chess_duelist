@@ -96,25 +96,29 @@ impl UciOption {
 
 impl UciPosition {
     pub fn from_tokens(tokens: &[&str]) -> Result<Self> {
-        match tokens {
+        let (initial, moves_tokens) = match tokens {
             [] => {
                 bail!("position missing arguments");
             }
-            ["startpos", moves @ ..] => Ok(UciPosition {
-                initial: STARTPOS_FEN.to_string(),
-                moves: moves.iter().map(|s| s.to_string()).collect(),
-            }),
+            ["startpos", rem @ ..] => (STARTPOS_FEN.to_string(), rem),
             ["fen", rem @ ..] => {
                 let (fen, moves) = rem.split_at(6);
-                Ok(UciPosition {
-                    initial: fen.join(" "),
-                    moves: moves.iter().map(|s| s.to_string()).collect(),
-                })
+                (fen.join(" "), moves)
             }
             [other, ..] => {
                 bail!("unknown command {other}")
             }
-        }
+        };
+
+        let moves = if let ["moves", rem @ ..] = moves_tokens {
+            rem.iter().map(|s| s.to_string()).collect()
+        } else if moves_tokens.is_empty() {
+            vec![]
+        } else {
+            bail!("position unrecognized subcommand {}", moves_tokens[0]);
+        };
+
+        Ok(UciPosition { initial, moves })
     }
 }
 
