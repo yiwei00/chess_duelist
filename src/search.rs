@@ -124,7 +124,7 @@ impl ChessSearch for BasicSearch {
         let legal_moves: Vec<Move> = position.legal_moves().to_owned();
         for m in legal_moves {
             position.make_move(m);
-            let score = evaluate(&position, input.max_depth, input.heuristic);
+            let score = -evaluate(&position, input.max_depth, input.heuristic);
             if score > best_score {
                 best_move = Some(m);
                 best_score = score;
