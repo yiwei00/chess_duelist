@@ -101,9 +101,6 @@ fn run() -> Result<()> {
             continue;
         }
         let line = input.trim();
-        if line.to_lowercase() == "!exit" {
-            break;
-        }
         let cmd = match UciCommand::parse(line) {
             Ok(Some(cmd)) => cmd,
             Ok(None) => {
@@ -127,6 +124,9 @@ fn run() -> Result<()> {
                 io::stderr().flush()?;
                 continue;
             }
+        }
+        if engine.is_quit {
+            break;
         }
     }
     Ok(())
