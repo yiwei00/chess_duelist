@@ -1,6 +1,51 @@
 use crate::board::*;
 use std::cmp::Ordering;
 
+type Heuristic = fn(&Position) -> f32;
+
+pub type DefaultSearch = BasicSearch;
+
+const DEFAULT_HEURISTIC: Heuristic = material_heuristic;
+
+pub struct SearchInputBuilder {
+    pub position: Position,
+    pub max_depth: Option<u32>,
+    pub heuristic: Option<Heuristic>,
+}
+
+pub struct SearchInput {
+    pub position: Position,
+    pub max_depth: u32,
+    pub heuristic: Heuristic,
+}
+
+pub struct SearchOutput {
+    pub best_move: Move,
+    pub ponder_move: Option<Move>,
+}
+
+pub trait ChessSearch {
+    fn search(input: SearchInput) -> Option<SearchOutput>;
+}
+
+impl SearchInputBuilder {
+    pub fn new(positon: Position) -> Self {
+        Self {
+            position: positon,
+            max_depth: None,
+            heuristic: None,
+        }
+    }
+
+    pub fn build(self) -> SearchInput {
+        SearchInput {
+            position: self.position,
+            max_depth: self.max_depth.unwrap_or(u32::MAX),
+            heuristic: self.heuristic.unwrap_or(DEFAULT_HEURISTIC),
+        }
+    }
+}
+
 pub fn order_moves(unordered_moves: Vec<Move>) -> Vec<Move> {
     let mut ordered_moves: Vec<Move> = unordered_moves;
     ordered_moves.sort_by(|left, right| Ordering::Equal);
@@ -17,13 +62,7 @@ fn material_heuristic(position: &Position) -> f32 {
 }
 
 // heuristic smaller favors black, larger favors white
-fn r_ab_negamax(
-    position: &mut Position,
-    depth: u32,
-    a: f32,
-    b: f32,
-    heuristic: &dyn Fn(&Position) -> f32,
-) -> f32 {
+fn r_ab_negamax(position: &mut Position, depth: u32, a: f32, b: f32, heuristic: Heuristic) -> f32 {
     let mut alpha: f32 = a;
     let beta: f32 = b;
 
@@ -64,7 +103,7 @@ fn r_ab_negamax(
     value
 }
 
-pub fn evaluate(position: &Position, max_depth: u32, heuristic: &dyn Fn(&Position) -> f32) -> f32 {
+pub fn evaluate(position: &Position, max_depth: u32, heuristic: Heuristic) -> f32 {
     let mut mut_pos = position.clone();
     r_ab_negamax(
         &mut mut_pos,
@@ -73,4 +112,29 @@ pub fn evaluate(position: &Position, max_depth: u32, heuristic: &dyn Fn(&Positio
         f32::INFINITY,
         heuristic,
     )
+}
+
+pub struct BasicSearch {}
+
+impl ChessSearch for BasicSearch {
+    fn search(input: SearchInput) -> Option<SearchOutput> {
+        let mut position = input.position;
+        let mut best_move: Option<Move> = None;
+        let mut best_score = -f32::INFINITY;
+        let legal_moves: Vec<Move> = position.legal_moves().to_owned();
+        for m in legal_moves {
+            position.make_move(m);
+            let score = evaluate(&position, input.max_depth, input.heuristic);
+            if score > best_score {
+                best_move = Some(m);
+                best_score = score;
+            }
+            position.unmake_move(m);
+        }
+
+        best_move.map(|m| SearchOutput {
+            best_move: m,
+            ponder_move: None,
+        })
+    }
 }

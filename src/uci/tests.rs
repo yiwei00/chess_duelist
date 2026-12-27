@@ -1,6 +1,6 @@
 use std::assert_matches;
 
-use crate::uci::*;
+use crate::{board::STARTPOS_FEN, uci::*};
 
 macro_rules! basic_uci_cmd_test {
     ($test_name:ident, $cmd:expr, $desired:expr) => {

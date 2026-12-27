@@ -76,7 +76,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "chess_duelist"
+name = "chess-duelist"
 version = "0.1.0"
 dependencies = [
  "anyhow",

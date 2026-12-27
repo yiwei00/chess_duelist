@@ -1,16 +1,16 @@
-use crate::{board::STARTPOS_FEN, search};
+use crate::board::STARTPOS_FEN;
 use anyhow::{Result, anyhow, bail};
 
 #[derive(Debug, PartialEq)]
 pub struct UciOption {
-    id: String,
-    value: Option<String>,
+    pub id: String,
+    pub value: Option<String>,
 }
 
 #[derive(Debug, PartialEq)]
 pub struct UciPosition {
-    initial: String,
-    moves: Vec<String>,
+    pub initial: String,
+    pub moves: Vec<String>,
 }
 
 #[derive(Debug, PartialEq, Default)]

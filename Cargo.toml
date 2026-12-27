@@ -1,5 +1,6 @@
 [package]
-name = "chess_duelist"
+name = "chess-duelist"
+authors = ["Yi Wei"]
 version = "0.1.0"
 edition = "2024"
 
