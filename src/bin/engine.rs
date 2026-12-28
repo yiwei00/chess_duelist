@@ -2,7 +2,7 @@ use anyhow::{Context, Result, anyhow};
 use cd::{
     board::Position,
     search::{BasicSearch, ChessSearch, SearchInputBuilder},
-    uci::UciCommand,
+    uci::{UciCommand, NULLMOVE}
 };
 use chess_duelist as cd;
 use std::{
@@ -72,9 +72,12 @@ impl Engine {
             UciCommand::Go(go) => {
                 let mut si_builder = SearchInputBuilder::new((*self.position).clone());
                 si_builder.max_depth = go.depth;
-                let result = BasicSearch::search(si_builder.build())
-                    .ok_or_else(|| anyhow!("cannot search from position"))?;
-                response.push(format!("bestmove {}", result.best_move.to_uci()));
+                let result = BasicSearch::search(si_builder.build());
+                if let Some(search_output) = result {
+                    response.push(format!("bestmove {}", search_output.best_move.to_uci()));
+                } else {
+                    response.push(format!("bestmove {}", NULLMOVE));
+                }
             }
             UciCommand::Stop => {
                 self.is_stopped = true;

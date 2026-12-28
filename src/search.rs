@@ -120,9 +120,10 @@ pub struct BasicSearch {}
 impl ChessSearch for BasicSearch {
     fn search(input: SearchInput) -> Option<SearchOutput> {
         let mut position = input.position;
-        let mut best_move: Option<Move> = None;
+        let mut best_move: Option<Move>;
         let mut best_score = -f32::INFINITY;
         let legal_moves: Vec<Move> = position.legal_moves().to_owned();
+        best_move = legal_moves.first().copied();
         for m in legal_moves {
             position.make_move(m);
             let score = -evaluate(&position, input.max_depth, input.heuristic);

@@ -1,6 +1,8 @@
 use crate::board::STARTPOS_FEN;
 use anyhow::{Result, anyhow, bail};
 
+pub const NULLMOVE: &str = "0000";
+
 #[derive(Debug, PartialEq)]
 pub struct UciOption {
     pub id: String,
