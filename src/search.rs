@@ -39,9 +39,14 @@ impl SearchInputBuilder {
     }
 
     pub fn build(self) -> SearchInput {
+        let max_depth = if let Some(d) = self.max_depth {
+            if d != 0 { d } else { DEFAULT_DEPTH }
+        } else {
+            DEFAULT_DEPTH
+        };
         SearchInput {
             position: self.position,
-            max_depth: self.max_depth.unwrap_or(DEFAULT_DEPTH),
+            max_depth,
             heuristic: self.heuristic.unwrap_or(DEFAULT_HEURISTIC),
         }
     }
@@ -63,6 +68,7 @@ fn material_heuristic(position: &Position) -> f32 {
 }
 
 // heuristic smaller favors black, larger favors white
+// heuristic should not return +/- inf
 fn r_ab_negamax(position: &mut Position, depth: u32, a: f32, b: f32, heuristic: Heuristic) -> f32 {
     let mut alpha: f32 = a;
     let beta: f32 = b;
@@ -72,17 +78,19 @@ fn r_ab_negamax(position: &mut Position, depth: u32, a: f32, b: f32, heuristic: 
         Side::Black => -1f32,
     };
 
+    let normalize = |x| x / (1f32 + f32::abs(x));
+
     let outcome = position.outcome();
     if depth == 0 || outcome != Outcome::InProgress {
         return sign
             * match outcome {
-                Outcome::CheckmateWhite => f32::INFINITY,
-                Outcome::CheckmateBlack => -f32::INFINITY,
+                Outcome::CheckmateWhite => 1f32 + (depth as f32),
+                Outcome::CheckmateBlack => -1f32 - (depth as f32),
                 Outcome::Stalemate
                 | Outcome::FiftyMovesDraw
                 | Outcome::RepetitionDraw
                 | Outcome::MaterialDraw => 0f32,
-                Outcome::InProgress => heuristic(position),
+                Outcome::InProgress => normalize(heuristic(position)),
             };
     }
     let moves = position.legal_moves().to_vec();
@@ -104,34 +112,31 @@ fn r_ab_negamax(position: &mut Position, depth: u32, a: f32, b: f32, heuristic: 
     value
 }
 
-pub fn evaluate(position: &Position, max_depth: u32, heuristic: Heuristic) -> f32 {
-    let mut mut_pos = position.clone();
-    r_ab_negamax(
-        &mut mut_pos,
-        max_depth,
-        -f32::INFINITY,
-        f32::INFINITY,
-        heuristic,
-    )
-}
-
 pub struct BasicSearch {}
 
 impl ChessSearch for BasicSearch {
-    fn search(input: SearchInput) -> Option<SearchOutput> {
-        let mut position = input.position;
-        let mut best_move: Option<Move>;
-        let mut best_score = -f32::INFINITY;
-        let legal_moves: Vec<Move> = position.legal_moves().to_owned();
-        best_move = legal_moves.first().copied();
-        for m in legal_moves {
-            position.make_move(m);
-            let score = -evaluate(&position, input.max_depth, input.heuristic);
-            if score > best_score {
-                best_move = Some(m);
-                best_score = score;
+    fn search(mut input: SearchInput) -> Option<SearchOutput> {
+        if input.max_depth == 0 {
+            return None;
+        }
+
+        let legal_moves = input.position.legal_moves().to_vec();
+        let mut best_value: f32 = -f32::INFINITY;
+        let mut best_move: Option<Move> = legal_moves.first().copied();
+        for mv in legal_moves {
+            input.position.make_move(mv);
+            let value = -r_ab_negamax(
+                &mut input.position,
+                input.max_depth - 1,
+                -f32::INFINITY,
+                -best_value,
+                input.heuristic,
+            );
+            input.position.unmake_move(mv);
+            if value > best_value {
+                best_value = value;
+                best_move = Some(mv);
             }
-            position.unmake_move(m);
         }
 
         best_move.map(|m| SearchOutput {

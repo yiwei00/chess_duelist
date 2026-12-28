@@ -104,7 +104,11 @@ impl UciPosition {
             }
             ["startpos", rem @ ..] => (STARTPOS_FEN.to_string(), rem),
             ["fen", rem @ ..] => {
-                let (fen, moves) = rem.split_at(6);
+                let (fen, moves): (&[&str], &[&str]) = match rem.iter().position(|&t| t == "moves")
+                {
+                    Some(i) => (&rem[..i], &rem[i..]),
+                    None => (rem, &[]),
+                };
                 (fen.join(" "), moves)
             }
             [other, ..] => {

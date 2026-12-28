@@ -1,8 +1,8 @@
-use anyhow::{Context, Result, anyhow};
+use anyhow::{Context, Result};
 use cd::{
     board::Position,
     search::{BasicSearch, ChessSearch, SearchInputBuilder},
-    uci::{UciCommand, NULLMOVE}
+    uci::{NULLMOVE, UciCommand},
 };
 use chess_duelist as cd;
 use std::{
@@ -98,10 +98,14 @@ fn run() -> Result<()> {
     );
     loop {
         let mut input = String::new();
-        if let Err(e) = io::stdin().read_line(&mut input) {
-            eprintln!("error reading input: {e}");
-            io::stderr().flush()?;
-            continue;
+        match io::stdin().read_line(&mut input) {
+            Err(e) => {
+                eprintln!("error reading input: {e}");
+                io::stderr().flush()?;
+                continue;
+            }
+            Ok(0) => break,
+            _ => {}
         }
         let line = input.trim();
         let cmd = match UciCommand::parse(line) {
